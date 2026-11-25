@@ -1,12 +1,22 @@
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Info, Sparkles } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Film, Sparkles } from 'lucide-react-native';
+import {
+  type Ref,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { View, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  type AnimatedStyle,
   interpolate,
   runOnJS,
   useAnimatedStyle,
@@ -21,20 +31,47 @@ import type { SwipeDirection, Title } from '@flixy/shared';
 import { Text } from '../../components/Text';
 import { toTitleDisplay } from '../../features/catalogue/display';
 import { colors, fonts } from '../../theme/tokens';
+import { gestureCommitHaptic, thresholdTick } from './haptics';
 
 const HORIZONTAL_THRESHOLD_RATIO = 0.35;
-const VERTICAL_THRESHOLD = 120;
+// Down = "Seen" permanently hides the title, so it needs a deliberate pull: a
+// farther drag, and a fling must also have travelled a minimum distance (a
+// natural pull reflex must not fire it).
+const VERTICAL_THRESHOLD = 170;
 const VELOCITY_THRESHOLD = 1100;
+const VERTICAL_VELOCITY_THRESHOLD = 1500;
+const VERTICAL_FLING_MIN_DISTANCE = 60;
 const SWIPE_OUT_DISTANCE_X = 600;
 const SWIPE_OUT_DISTANCE_Y = 800;
 /** Drag distance before the gesture hard-locks to one axis (no diagonals). */
 const AXIS_LOCK_DISTANCE = 14;
+const SPRING_BACK = { damping: 18, stiffness: 220 } as const;
+/** If the host has not removed the card this long after the commit settled, it refused it. */
+const COMMIT_SETTLE_GRACE_MS = 450;
+
+/**
+ * Imperative handle: lets the host's action buttons run the exact same fly-out
+ * as a gesture swipe. Returns false when the card cannot take a swipe right
+ * now (inactive card, or a fly-out already running) so the host can fall back
+ * to committing directly.
+ */
+export type SwipeCardHandle = {
+  swipe: (dir: SwipeDirection) => boolean;
+};
 
 export type SwipeCardProps = {
+  /** React 19 ref-as-prop: exposes `swipe(dir)` for button-driven fly-outs. */
+  ref?: Ref<SwipeCardHandle> | undefined;
   title: Title;
   cardWidth: number;
   cardHeight: number;
-  onCommit: (dir: SwipeDirection) => void;
+  /**
+   * Return `false` (or reject) to refuse the swipe: the card springs back.
+   * Hosts that return nothing are covered by a settle check, so a refused
+   * commit can never leave an invisible card on top.
+   */
+  // biome-ignore lint/suspicious/noConfusingVoidType: hosts may return nothing, a boolean or a promise of either
+  onCommit: (dir: SwipeDirection) => void | boolean | Promise<void | boolean>;
   onTap?: () => void;
   zIndex?: number;
   disabled?: boolean;
@@ -46,10 +83,74 @@ export type SwipeCardProps = {
   /** Override the full-card overlay label per direction (triage semantics differ from the deck's). */
   overlayLabels?: Partial<Record<SwipeDirection, string>>;
   /** A short, user-facing explanation derived from the composer trace. */
-  recommendationReason?: string;
+  recommendationReason?: string | undefined;
 };
 
-export function SwipeCard({
+/**
+ * Stamp-style drag feedback: a light colour wash keeps the poster visible and
+ * the label sits on a dark plate, so contrast holds at every drag distance.
+ */
+function OverlayStamp({
+  animatedStyle,
+  tint,
+  accent,
+  rotate,
+  label,
+}: {
+  animatedStyle: AnimatedStyle<ViewStyle>;
+  tint: string;
+  accent: string;
+  rotate: string;
+  label: string;
+}) {
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[
+        {
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: tint,
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 100,
+        },
+        animatedStyle,
+      ]}
+    >
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{
+          maxWidth: '88%',
+          color: accent,
+          fontFamily: fonts.display,
+          fontSize: 34,
+          letterSpacing: 2,
+          textTransform: 'uppercase',
+          transform: [{ rotate }],
+          borderWidth: 4,
+          borderColor: accent,
+          backgroundColor: 'rgba(10,10,11,0.78)',
+          paddingHorizontal: 20,
+          paddingVertical: 10,
+          borderRadius: 12,
+          overflow: 'hidden',
+        }}
+      >
+        {label}
+      </Text>
+    </Animated.View>
+  );
+}
+
+function SwipeCardImpl({
+  ref,
   title,
   cardWidth,
   cardHeight,
@@ -65,6 +166,8 @@ export function SwipeCard({
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
   const isCommitting = useSharedValue(false);
+  // True once the drag has crossed the commit threshold (drives the haptic tick).
+  const crossed = useSharedValue(false);
   // 0 = undecided, 1 = horizontal, 2 = vertical. Once a drag exceeds
   // AXIS_LOCK_DISTANCE it commits to a single axis for the rest of the
   // gesture so the card can never travel diagonally.
@@ -72,10 +175,35 @@ export function SwipeCard({
 
   const blindDate = useDeckFilters((s) => s.blindDate);
   const [revealed, setRevealed] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset revealed state when active card changes
+  const onCommitRef = useRef(onCommit);
+  onCommitRef.current = onCommit;
+  const onTapRef = useRef(onTap);
+  onTapRef.current = onTap;
+  const titleIdRef = useRef(title.id);
+  titleIdRef.current = title.id;
+  const mountedRef = useRef(true);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    };
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset per-title state when the active card changes
   useEffect(() => {
     setRevealed(false);
+    setPosterFailed(false);
+    // A reused instance must never inherit the previous card's fly-out position.
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    tx.value = 0;
+    ty.value = 0;
+    isCommitting.value = false;
+    crossed.value = false;
   }, [title.id]);
 
   const display = useMemo(() => toTitleDisplay(title), [title]);
@@ -88,135 +216,278 @@ export function SwipeCard({
 
   const horizontalThreshold = cardWidth * HORIZONTAL_THRESHOLD_RATIO;
 
-  const commit = useCallback((dir: SwipeDirection) => onCommit(dir), [onCommit]);
+  const restore = useCallback(() => {
+    isCommitting.value = false;
+    crossed.value = false;
+    tx.value = withSpring(0, SPRING_BACK);
+    ty.value = withSpring(0, SPRING_BACK);
+  }, [isCommitting, crossed, tx, ty]);
+
+  const commit = useCallback(
+    async (dir: SwipeDirection) => {
+      const committedTitleId = titleIdRef.current;
+      let accepted = true;
+      try {
+        accepted = (await onCommitRef.current(dir)) !== false;
+      } catch {
+        accepted = false;
+      }
+      if (!mountedRef.current || titleIdRef.current !== committedTitleId) return;
+      if (!accepted) {
+        restore();
+        return;
+      }
+      // The host removes an accepted card on its next render. Still showing the
+      // same title shortly after means the commit was silently refused (in-flight
+      // lock, session limit, failed write): bring the card back instead of
+      // leaving an invisible card on top of an empty-looking deck.
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = setTimeout(() => {
+        if (mountedRef.current && titleIdRef.current === committedTitleId) restore();
+      }, COMMIT_SETTLE_GRACE_MS);
+    },
+    [restore],
+  );
+
   const handleTap = useCallback(() => {
     if (blindDate && !revealed) {
       setRevealed(true);
     } else {
-      onTap?.();
+      onTapRef.current?.();
     }
-  }, [blindDate, revealed, onTap]);
+  }, [blindDate, revealed]);
 
-  const pan = Gesture.Pan()
-    .enabled(!disabled)
-    .onStart(() => {
-      axis.value = 0;
-    })
-    .onUpdate((e) => {
-      if (axis.value === 0) {
+  const hasTap = !!onTap;
+
+  const a11yActions = useMemo(() => {
+    const actions = [
+      { name: 'right', label: overlayLabels?.right ?? t('deck.a11y.save') },
+      { name: 'left', label: overlayLabels?.left ?? t('deck.a11y.pass') },
+      { name: 'down', label: overlayLabels?.down ?? t('deck.a11y.seen') },
+      { name: 'up', label: overlayLabels?.up ?? t('deck.a11y.top') },
+    ];
+    if (hasTap) actions.push({ name: 'details', label: t('deck.a11y.info') });
+    return actions;
+  }, [overlayLabels, hasTap, t]);
+
+  const onAccessibilityAction = useCallback(
+    (e: { nativeEvent: { actionName: string } }) => {
+      if (disabled || isCommitting.value) return;
+      const name = e.nativeEvent.actionName;
+      if (name === 'details' || name === 'activate') {
+        handleTap();
+      } else if (name === 'right' || name === 'left' || name === 'down' || name === 'up') {
+        isCommitting.value = true;
+        gestureCommitHaptic(name);
+        void commit(name);
+      }
+    },
+    [commit, disabled, handleTap, isCommitting],
+  );
+
+  // Button path: same fly-out + haptic as a gesture release, then commit.
+  const swipeFromButton = useCallback(
+    (dir: SwipeDirection): boolean => {
+      if (disabled || isCommitting.value) return false;
+      isCommitting.value = true;
+      gestureCommitHaptic(dir);
+      const tox =
+        dir === 'right' ? SWIPE_OUT_DISTANCE_X : dir === 'left' ? -SWIPE_OUT_DISTANCE_X : 0;
+      const toy = dir === 'down' ? SWIPE_OUT_DISTANCE_Y : dir === 'up' ? -SWIPE_OUT_DISTANCE_Y : 0;
+      tx.value = withTiming(tox, { duration: 280 });
+      ty.value = withTiming(toy, { duration: 280 }, (finished) => {
+        if (finished) {
+          runOnJS(commit)(dir);
+        } else {
+          isCommitting.value = false;
+          tx.value = withSpring(0, SPRING_BACK);
+          ty.value = withSpring(0, SPRING_BACK);
+        }
+      });
+      return true;
+    },
+    [commit, disabled, isCommitting, tx, ty],
+  );
+
+  useImperativeHandle(ref, () => ({ swipe: swipeFromButton }), [swipeFromButton]);
+
+  // Gestures are rebuilt only when their inputs change, not on every render.
+  const composed = useMemo(() => {
+    const pan = Gesture.Pan()
+      .enabled(!disabled)
+      .onStart(() => {
+        axis.value = 0;
+        crossed.value = false;
+      })
+      .onUpdate((e) => {
+        if (axis.value === 0) {
+          const absX = Math.abs(e.translationX);
+          const absY = Math.abs(e.translationY);
+          if (Math.max(absX, absY) >= AXIS_LOCK_DISTANCE) {
+            axis.value = absX >= absY ? 1 : 2;
+            // Ease the off-axis offset out instead of snapping it to 0 in one frame.
+            if (axis.value === 1) ty.value = withTiming(0, { duration: 90 });
+            else tx.value = withTiming(0, { duration: 90 });
+          }
+        }
+        // Axis lock: once decided, only the dominant axis follows the finger so
+        // the card can never drift diagonally. Upward travel is clamped unless
+        // the screen opted in (triage's swipe-up-to-remove).
+        if (axis.value === 1) {
+          tx.value = e.translationX;
+        } else if (axis.value === 2) {
+          ty.value = allowUp ? e.translationY : Math.max(0, e.translationY);
+        } else {
+          tx.value = e.translationX;
+          ty.value = allowUp ? e.translationY : Math.max(0, e.translationY);
+        }
+
+        // Light tick the moment the drag crosses the commit threshold.
+        const pastH = axis.value !== 2 && Math.abs(tx.value) > horizontalThreshold;
+        const pastV =
+          axis.value !== 1 &&
+          (ty.value > VERTICAL_THRESHOLD || (allowUp && ty.value < -VERTICAL_THRESHOLD));
+        const past = pastH || pastV;
+        if (past !== crossed.value) {
+          crossed.value = past;
+          if (past) runOnJS(thresholdTick)();
+        }
+      })
+      .onEnd((e) => {
+        if (isCommitting.value) {
+          // A previous commit's fly-out is still running; snap back to rest so
+          // a stray second flick can't double-commit the same card.
+          tx.value = withSpring(0, SPRING_BACK);
+          ty.value = withSpring(0, SPRING_BACK);
+          return;
+        }
+        const lockedAxis = axis.value;
+        axis.value = 0;
+        crossed.value = false;
         const absX = Math.abs(e.translationX);
         const absY = Math.abs(e.translationY);
-        if (Math.max(absX, absY) >= AXIS_LOCK_DISTANCE) {
-          axis.value = absX >= absY ? 1 : 2;
+        const horizontalWins = lockedAxis === 1 || (lockedAxis === 0 && absX >= absY);
+
+        let direction: SwipeDirection | null = null;
+        if (horizontalWins) {
+          if (e.translationX > horizontalThreshold || e.velocityX > VELOCITY_THRESHOLD) {
+            direction = 'right';
+          } else if (e.translationX < -horizontalThreshold || e.velocityX < -VELOCITY_THRESHOLD) {
+            direction = 'left';
+          }
+        } else {
+          const flingDown =
+            e.velocityY > VERTICAL_VELOCITY_THRESHOLD &&
+            e.translationY > VERTICAL_FLING_MIN_DISTANCE;
+          const flingUp =
+            e.velocityY < -VERTICAL_VELOCITY_THRESHOLD &&
+            e.translationY < -VERTICAL_FLING_MIN_DISTANCE;
+          if (e.translationY > VERTICAL_THRESHOLD || flingDown) {
+            direction = 'down';
+          } else if (allowUp && (e.translationY < -VERTICAL_THRESHOLD || flingUp)) {
+            direction = 'up';
+          }
         }
-      }
-      // Hard axis lock: the non-dominant axis stays at 0 so the card can
-      // never drift diagonally. Upward travel is clamped unless the screen
-      // opted in (triage's swipe-up-to-remove).
-      if (axis.value === 1) {
-        tx.value = e.translationX;
-        ty.value = 0;
-      } else if (axis.value === 2) {
-        tx.value = 0;
-        ty.value = allowUp ? e.translationY : Math.max(0, e.translationY);
-      } else {
-        tx.value = e.translationX;
-        ty.value = allowUp ? e.translationY : Math.max(0, e.translationY);
-      }
-    })
-    .onEnd((e) => {
-      if (isCommitting.value) {
-        // A previous commit's fly-out is still running; snap back to rest so
-        // a stray second flick can't double-commit the same card.
-        tx.value = withSpring(0, { damping: 18, stiffness: 220 });
-        ty.value = withSpring(0, { damping: 18, stiffness: 220 });
-        return;
-      }
-      const lockedAxis = axis.value;
-      axis.value = 0;
-      const absX = Math.abs(e.translationX);
-      const absY = Math.abs(e.translationY);
-      const horizontalWins = lockedAxis === 1 || (lockedAxis === 0 && absX >= absY);
 
-      let direction: SwipeDirection | null = null;
-      if (horizontalWins) {
-        if (e.translationX > horizontalThreshold || e.velocityX > VELOCITY_THRESHOLD) {
-          direction = 'right';
-        } else if (e.translationX < -horizontalThreshold || e.velocityX < -VELOCITY_THRESHOLD) {
-          direction = 'left';
+        if (direction) {
+          isCommitting.value = true;
+          // Confirmation at release, not 280ms later after the fly-out + write.
+          runOnJS(gestureCommitHaptic)(direction);
+          const tox =
+            direction === 'right'
+              ? SWIPE_OUT_DISTANCE_X
+              : direction === 'left'
+                ? -SWIPE_OUT_DISTANCE_X
+                : 0;
+          const toy =
+            direction === 'down'
+              ? SWIPE_OUT_DISTANCE_Y
+              : direction === 'up'
+                ? -SWIPE_OUT_DISTANCE_Y
+                : 0;
+          tx.value = withTiming(tox, { duration: 280 });
+          ty.value = withTiming(toy, { duration: 280 }, (finished) => {
+            if (finished) {
+              runOnJS(commit)(direction);
+            } else {
+              // Fly-out was interrupted: never leave the card stuck off-screen.
+              isCommitting.value = false;
+              tx.value = withSpring(0, SPRING_BACK);
+              ty.value = withSpring(0, SPRING_BACK);
+            }
+          });
+        } else {
+          tx.value = withSpring(0, SPRING_BACK);
+          ty.value = withSpring(0, SPRING_BACK);
         }
-      } else {
-        if (e.translationY > VERTICAL_THRESHOLD || e.velocityY > VELOCITY_THRESHOLD) {
-          direction = 'down';
-        } else if (
-          allowUp &&
-          (e.translationY < -VERTICAL_THRESHOLD || e.velocityY < -VELOCITY_THRESHOLD)
-        ) {
-          direction = 'up';
-        }
-      }
+      });
 
-      if (direction) {
-        isCommitting.value = true;
-        const tox =
-          direction === 'right'
-            ? SWIPE_OUT_DISTANCE_X
-            : direction === 'left'
-              ? -SWIPE_OUT_DISTANCE_X
-              : 0;
-        const toy =
-          direction === 'down'
-            ? SWIPE_OUT_DISTANCE_Y
-            : direction === 'up'
-              ? -SWIPE_OUT_DISTANCE_Y
-              : 0;
-        tx.value = withTiming(tox, { duration: 280 });
-        ty.value = withTiming(toy, { duration: 280 }, (finished) => {
-          if (finished) runOnJS(commit)(direction);
-        });
-      } else {
-        tx.value = withSpring(0, { damping: 18, stiffness: 220 });
-        ty.value = withSpring(0, { damping: 18, stiffness: 220 });
-      }
-    });
+    const tap = Gesture.Tap()
+      .maxDuration(250)
+      .onEnd(() => {
+        if (hasTap) runOnJS(handleTap)();
+      });
 
-  const tap = Gesture.Tap()
-    .maxDuration(250)
-    .onEnd(() => {
-      if (onTap) runOnJS(handleTap)();
-    });
-
-  const composed = Gesture.Exclusive(pan, tap);
+    return Gesture.Exclusive(pan, tap);
+  }, [
+    disabled,
+    allowUp,
+    horizontalThreshold,
+    commit,
+    handleTap,
+    hasTap,
+    axis,
+    crossed,
+    isCommitting,
+    tx,
+    ty,
+  ]);
 
   const cardStyle = useAnimatedStyle(() => {
     const rotate = interpolate(tx.value, [-cardWidth, 0, cardWidth], [-12, 0, 12]);
     return {
       transform: [{ translateX: tx.value }, { translateY: ty.value }, { rotate: `${rotate}deg` }],
     };
-  });
+  }, [cardWidth]);
 
-  const overlayWatchlist = useAnimatedStyle(() => ({
-    opacity: interpolate(tx.value, [0, horizontalThreshold], [0, 0.85], 'clamp'),
-  }));
-  const overlayPass = useAnimatedStyle(() => ({
-    opacity: interpolate(tx.value, [-horizontalThreshold, 0], [0.85, 0], 'clamp'),
-  }));
+  const overlayWatchlist = useAnimatedStyle(
+    () => ({
+      opacity: interpolate(tx.value, [0, horizontalThreshold], [0, 1], 'clamp'),
+    }),
+    [horizontalThreshold],
+  );
+  const overlayPass = useAnimatedStyle(
+    () => ({
+      opacity: interpolate(tx.value, [-horizontalThreshold, 0], [1, 0], 'clamp'),
+    }),
+    [horizontalThreshold],
+  );
   const overlaySeen = useAnimatedStyle(() => ({
-    opacity: interpolate(ty.value, [0, VERTICAL_THRESHOLD], [0, 0.85], 'clamp'),
+    opacity: interpolate(ty.value, [0, VERTICAL_THRESHOLD], [0, 1], 'clamp'),
   }));
-  const overlayUp = useAnimatedStyle(() => ({
-    opacity: allowUp ? interpolate(ty.value, [-VERTICAL_THRESHOLD, 0], [0.85, 0], 'clamp') : 0,
-  }));
+  const overlayUp = useAnimatedStyle(
+    () => ({
+      opacity: allowUp ? interpolate(ty.value, [-VERTICAL_THRESHOLD, 0], [1, 0], 'clamp') : 0,
+    }),
+    [allowUp],
+  );
 
   const meta = [display.year, seasonsLabel ?? display.runtime, display.rating]
     .filter(Boolean)
-    .join('  \u00b7  ');
+    .join('  ·  ');
+
+  const hidden = blindDate && !revealed;
 
   return (
     <GestureDetector gesture={composed}>
       <Animated.View
-        accessibilityRole="adjustable"
-        accessibilityLabel={`${display.title}. Swipe right to add, left to pass, down to mark watched.`}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={`${
+          hidden ? t('deck.blindDateTitle', 'Mystery Pick') : display.title
+        }. ${t('deck.a11y.swipeHint')}`}
+        accessibilityActions={a11yActions}
+        onAccessibilityAction={onAccessibilityAction}
         testID="swipe-card"
         style={[
           {
@@ -245,12 +516,14 @@ export function SwipeCard({
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
         />
 
-        {display.posterUrl ? (
+        {display.posterUrl && !posterFailed ? (
           <>
             <Image
               source={{ uri: display.posterUrl }}
               contentFit="cover"
               transition={180}
+              recyclingKey={title.id}
+              onError={() => setPosterFailed(true)}
               style={{
                 position: 'absolute',
                 top: 0,
@@ -260,7 +533,7 @@ export function SwipeCard({
                 opacity: 0.9,
               }}
             />
-            {blindDate && !revealed && (
+            {hidden && (
               <BlurView
                 intensity={80}
                 tint="dark"
@@ -275,7 +548,21 @@ export function SwipeCard({
               />
             )}
           </>
-        ) : null}
+        ) : (
+          // No poster (or it failed to load): calm placeholder artwork on the gradient.
+          <View
+            style={{
+              pointerEvents: 'none',
+              position: 'absolute',
+              top: '22%',
+              left: 0,
+              right: 0,
+              alignItems: 'center',
+            }}
+          >
+            <Film size={64} color="rgba(245,245,240,0.22)" strokeWidth={1.4} />
+          </View>
+        )}
 
         <LinearGradient
           colors={[
@@ -323,38 +610,15 @@ export function SwipeCard({
             <Text
               numberOfLines={1}
               style={{
-                color: 'rgba(245,245,240,0.82)',
+                color: 'rgba(245,245,240,0.88)',
                 fontFamily: fonts.bodySemi,
-                fontSize: 10,
+                fontSize: 11,
               }}
             >
               {recommendationReason}
             </Text>
           </View>
         ) : null}
-
-        {/* Info button */}
-        {!disabled && (
-          <View
-            style={{
-              pointerEvents: 'none',
-              position: 'absolute',
-              top: 14,
-              right: 14,
-              width: 30,
-              height: 30,
-              borderRadius: 15,
-              backgroundColor: 'rgba(10,10,11,0.48)',
-              borderWidth: 1,
-              borderColor: 'rgba(245,245,240,0.16)',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 5,
-            }}
-          >
-            <Info size={16} color={colors.text} strokeWidth={2.1} />
-          </View>
-        )}
 
         <View
           style={{
@@ -368,14 +632,14 @@ export function SwipeCard({
         >
           <Text
             style={{
-              fontSize: 10,
+              fontSize: 11,
               fontFamily: fonts.bodySemi,
               letterSpacing: 1,
               textTransform: 'uppercase',
-              color: 'rgba(255,120,77,0.78)',
+              color: 'rgba(255,120,77,0.85)',
             }}
           >
-            {blindDate && !revealed ? t('deck.blindDateHook', 'TAP TO REVEAL') : display.hook}
+            {hidden ? t('deck.blindDateHook', 'TAP TO REVEAL') : display.hook}
           </Text>
 
           <Text
@@ -388,13 +652,13 @@ export function SwipeCard({
             }}
             numberOfLines={2}
           >
-            {blindDate && !revealed ? t('deck.blindDateTitle', 'Mystery Pick') : display.title}
+            {hidden ? t('deck.blindDateTitle', 'Mystery Pick') : display.title}
           </Text>
 
           <Text
             style={{
-              fontSize: 11,
-              color: 'rgba(245,245,240,0.62)',
+              fontSize: 12,
+              color: 'rgba(245,245,240,0.72)',
               fontFamily: fonts.body,
               marginBottom: 5,
             }}
@@ -405,7 +669,7 @@ export function SwipeCard({
           <View style={{ flexDirection: 'row', gap: 5, flexWrap: 'wrap' }}>
             <View
               style={{
-                height: 22,
+                height: 24,
                 paddingHorizontal: 8,
                 borderRadius: 7,
                 backgroundColor: 'rgba(255,77,28,0.16)',
@@ -416,7 +680,7 @@ export function SwipeCard({
             >
               <Text
                 style={{
-                  fontSize: 9,
+                  fontSize: 11,
                   fontFamily: fonts.bodyBold,
                   letterSpacing: 0.3,
                   textTransform: 'uppercase',
@@ -430,7 +694,7 @@ export function SwipeCard({
               <View
                 key={s}
                 style={{
-                  height: 22,
+                  height: 24,
                   paddingHorizontal: 8,
                   borderRadius: 7,
                   backgroundColor: 'rgba(10,10,11,0.54)',
@@ -441,10 +705,10 @@ export function SwipeCard({
               >
                 <Text
                   style={{
-                    fontSize: 9,
+                    fontSize: 11,
                     fontFamily: fonts.bodyBold,
                     letterSpacing: 0.3,
-                    color: 'rgba(245,245,240,0.85)',
+                    color: 'rgba(245,245,240,0.88)',
                   }}
                 >
                   {s}
@@ -455,21 +719,21 @@ export function SwipeCard({
               <View
                 key={g}
                 style={{
-                  height: 22,
+                  height: 24,
                   paddingHorizontal: 8,
                   borderRadius: 5,
                   backgroundColor: 'rgba(10,10,11,0.45)',
                   borderWidth: 1,
-                  borderColor: 'rgba(245,245,240,0.1)',
+                  borderColor: 'rgba(245,245,240,0.16)',
                   justifyContent: 'center',
                 }}
               >
                 <Text
                   style={{
-                    fontSize: 9,
+                    fontSize: 11,
                     fontFamily: fonts.bodyBold,
                     letterSpacing: 0.3,
-                    color: 'rgba(245,245,240,0.45)',
+                    color: 'rgba(245,245,240,0.75)',
                   }}
                 >
                   {g}
@@ -479,149 +743,67 @@ export function SwipeCard({
           </View>
         </View>
 
-        {/* Tinder-style full-card colored overlays */}
-        <Animated.View
-          style={[
-            {
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(61,214,140,0.85)', // Tinder green
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 100,
-            },
-            overlayWatchlist,
-          ]}
-        >
-          <Text
-            style={{
-              color: '#FFFFFF',
-              fontFamily: fonts.display,
-              fontSize: 38,
-              letterSpacing: 2,
-              textTransform: 'uppercase',
-              transform: [{ rotate: '-10deg' }],
-              borderWidth: 4,
-              borderColor: '#FFFFFF',
-              paddingHorizontal: 20,
-              paddingVertical: 10,
-              borderRadius: 12,
-            }}
-          >
-            {overlayLabels?.right ?? 'Watchlist'}
-          </Text>
-        </Animated.View>
-
-        <Animated.View
-          style={[
-            {
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(224,92,75,0.85)', // Tinder red
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 100,
-            },
-            overlayPass,
-          ]}
-        >
-          <Text
-            style={{
-              color: '#FFFFFF',
-              fontFamily: fonts.display,
-              fontSize: 38,
-              letterSpacing: 2,
-              textTransform: 'uppercase',
-              transform: [{ rotate: '10deg' }],
-              borderWidth: 4,
-              borderColor: '#FFFFFF',
-              paddingHorizontal: 20,
-              paddingVertical: 10,
-              borderRadius: 12,
-            }}
-          >
-            {overlayLabels?.left ?? 'Passed'}
-          </Text>
-        </Animated.View>
-
-        <Animated.View
-          style={[
-            {
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(91,141,239,0.85)', // Tinder blue
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 100,
-            },
-            overlaySeen,
-          ]}
-        >
-          <Text
-            style={{
-              color: '#FFFFFF',
-              fontFamily: fonts.display,
-              fontSize: 38,
-              letterSpacing: 2,
-              textTransform: 'uppercase',
-              transform: [{ rotate: '-5deg' }],
-              borderWidth: 4,
-              borderColor: '#FFFFFF',
-              paddingHorizontal: 20,
-              paddingVertical: 10,
-              borderRadius: 12,
-            }}
-          >
-            {overlayLabels?.down ?? 'Watched'}
-          </Text>
-        </Animated.View>
-
+        {/* Stamp-style drag feedback (light tint + dark label plate; poster stays visible). */}
+        <OverlayStamp
+          animatedStyle={overlayWatchlist}
+          tint="rgba(61,214,140,0.26)"
+          accent={colors.right}
+          rotate="-10deg"
+          label={overlayLabels?.right ?? t('deck.actionSave')}
+        />
+        <OverlayStamp
+          animatedStyle={overlayPass}
+          tint="rgba(224,92,75,0.26)"
+          accent={colors.left}
+          rotate="10deg"
+          label={overlayLabels?.left ?? t('deck.actionPass')}
+        />
+        <OverlayStamp
+          animatedStyle={overlaySeen}
+          tint="rgba(91,141,239,0.26)"
+          accent={colors.down}
+          rotate="-5deg"
+          label={overlayLabels?.down ?? t('deck.actionSeen')}
+        />
         {allowUp ? (
-          <Animated.View
-            style={[
-              {
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                backgroundColor: 'rgba(224,92,75,0.85)',
-                alignItems: 'center',
-                justifyContent: 'center',
-                zIndex: 100,
-              },
-              overlayUp,
-            ]}
-          >
-            <Text
-              style={{
-                color: '#FFFFFF',
-                fontFamily: fonts.display,
-                fontSize: 38,
-                letterSpacing: 2,
-                textTransform: 'uppercase',
-                transform: [{ rotate: '5deg' }],
-                borderWidth: 4,
-                borderColor: '#FFFFFF',
-                paddingHorizontal: 20,
-                paddingVertical: 10,
-                borderRadius: 12,
-              }}
-            >
-              {overlayLabels?.up ?? 'Top Pick'}
-            </Text>
-          </Animated.View>
+          <OverlayStamp
+            animatedStyle={overlayUp}
+            tint="rgba(224,92,75,0.26)"
+            accent={colors.left}
+            rotate="5deg"
+            label={overlayLabels?.up ?? t('deck.actionTop')}
+          />
         ) : null}
       </Animated.View>
     </GestureDetector>
   );
 }
+
+function sameOverlayLabels(a: SwipeCardProps['overlayLabels'], b: SwipeCardProps['overlayLabels']) {
+  if (a === b) return true;
+  return a?.right === b?.right && a?.left === b?.left && a?.down === b?.down && a?.up === b?.up;
+}
+
+/**
+ * Cards stacked behind the top card (disabled) skip re-rendering when the deck
+ * re-renders (countdown ticks, state churn). The interactive top card compares
+ * handlers too, so it never acts on a stale closure.
+ */
+function areEqual(prev: SwipeCardProps, next: SwipeCardProps): boolean {
+  if (
+    prev.title !== next.title ||
+    prev.cardWidth !== next.cardWidth ||
+    prev.cardHeight !== next.cardHeight ||
+    prev.zIndex !== next.zIndex ||
+    prev.disabled !== next.disabled ||
+    prev.allowUp !== next.allowUp ||
+    prev.recommendationReason !== next.recommendationReason ||
+    !sameOverlayLabels(prev.overlayLabels, next.overlayLabels)
+  ) {
+    return false;
+  }
+  if (next.disabled) return true;
+  return prev.onCommit === next.onCommit && prev.onTap === next.onTap;
+}
+
+export const SwipeCard = memo(SwipeCardImpl, areEqual);

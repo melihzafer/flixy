@@ -79,8 +79,8 @@ function chunks<T>(rows: T[], size: number): T[][] {
 
 function withProvenance(input: {
   plan: IngestPlan;
-  batchId?: string;
-  ingestionSource?: 'backfill' | 'changes' | 'trending';
+  batchId?: string | undefined;
+  ingestionSource?: 'backfill' | 'changes' | 'trending' | undefined;
 }): TitleRowWithProvenance[] {
   if (!input.batchId && !input.ingestionSource) return input.plan.titleRows;
   const now = new Date().toISOString();
@@ -97,9 +97,9 @@ export async function upsertIngestPlan(input: {
   supabase: SupabaseClient;
   plan: IngestPlan;
   candidateCount: number;
-  dryRun?: boolean;
-  batchId?: string;
-  ingestionSource?: 'backfill' | 'changes' | 'trending';
+  dryRun?: boolean | undefined;
+  batchId?: string | undefined;
+  ingestionSource?: 'backfill' | 'changes' | 'trending' | undefined;
 }): Promise<IngestWriteSummary> {
   if (input.dryRun) return dryRunSummary(input.plan, input.candidateCount);
 

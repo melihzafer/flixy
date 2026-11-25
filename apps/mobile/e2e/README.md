@@ -20,6 +20,12 @@ maestro test apps/mobile/e2e/search-detail-settings.yaml
 The sign-up journey requires a preview build with Supabase Auth configured and
 email confirmation disabled for QA addresses.
 
+## Web journeys in CI (Playwright)
+
+`journeys.spec.ts` automates the three journeys above for the web build with Supabase/TMDB
+fully mocked (no real account is created, no secrets needed). `pnpm test:e2e` runs it together
+with the route walk in `design-ux.spec.ts`. The YAML flows remain the on-device (Maestro) versions.
+
 ## CI
 
 A scheduled Maestro Cloud run is added in a follow-up PR once the EAS preview

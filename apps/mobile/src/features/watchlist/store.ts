@@ -1,3 +1,4 @@
+import * as Crypto from 'expo-crypto';
 import { z } from 'zod';
 
 import type { WatchlistItem } from '@flixy/shared';
@@ -6,31 +7,26 @@ import { type LocalWatchlistItem, localDb } from '../../lib/localDb';
 import { logger } from '../../lib/logger';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { createWatchlistQueueOperation, syncWatchlistOperation, watchlistQueue } from './queue';
+import {
+  WATCHLIST_SELECT,
+  WatchlistLocalIdSchema,
+  WatchlistRowSchema,
+  throwIfSupabaseError,
+} from './supabaseShared';
 
-const WATCHLIST_SELECT = 'id,user_id,title_id,priority,position,added_at,watched_at,removed_at';
-
-const LocalIdSchema = z.string().min(1);
-
-export const RowSchema = z.object({
-  id: LocalIdSchema,
-  user_id: LocalIdSchema,
-  title_id: LocalIdSchema,
-  priority: z.enum(['top', 'normal']),
-  position: z.number().int(),
-  added_at: z.string(),
-  watched_at: z.string().nullable(),
-  removed_at: z.string().nullable(),
-});
+export const RowSchema = WatchlistRowSchema;
 
 const LocalWatchlistItemSchema = z.object({
-  id: LocalIdSchema,
-  userId: LocalIdSchema,
-  titleId: LocalIdSchema,
+  id: WatchlistLocalIdSchema,
+  userId: WatchlistLocalIdSchema,
+  titleId: WatchlistLocalIdSchema,
   priority: z.enum(['top', 'normal']),
   position: z.number().int(),
   addedAt: z.string(),
   watchedAt: z.string().nullable().optional(),
   removedAt: z.string().nullable().optional(),
+  reaction: z.enum(['loved', 'liked', 'disliked']).nullable().optional(),
+  rating: z.number().nullable().optional(),
 });
 
 export function rowToItem(r: z.infer<typeof RowSchema>): WatchlistItem {
@@ -43,17 +39,9 @@ export function rowToItem(r: z.infer<typeof RowSchema>): WatchlistItem {
     addedAt: r.added_at,
     watchedAt: r.watched_at,
     removedAt: r.removed_at,
+    reaction: r.reaction,
+    rating: r.rating,
   });
-}
-
-function throwIfSupabaseError(error: unknown): asserts error is null {
-  if (!error) return;
-  if (error instanceof Error) throw error;
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string') throw new Error(message);
-  }
-  throw new Error(String(error));
 }
 
 async function enqueueAfterRemoteFailure(
@@ -71,13 +59,81 @@ async function enqueueAfterRemoteFailure(
   }
 }
 
+/**
+ * Yerel yazma (kota dolu vb.) basarisiz olabilir. Sunucu yapilandirilmissa
+ * degisiklik yine de kuyruk/uzak yol uzerinden kalicilasir, bu yuzden hata
+ * loglanip devam edilir; sunucu yoksa yerel kopya tek kayit oldugundan hata
+ * cagiriciya (UI mutation hata durumu) iletilir.
+ */
+async function tolerateLocalFailure<T>(task: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await task();
+  } catch (error) {
+    if (!isSupabaseConfigured) throw error;
+    logger.error('watchlist local write failed; relying on remote/outbox', {
+      message: (error as Error).message,
+    });
+    return fallback;
+  }
+}
+
+// Mutations are applied strictly one after another. Together with the
+// "queue first when anything is pending" rule below this keeps server-side
+// ordering identical to the user's action order, so a removed title cannot be
+// resurrected by an older queued add that replays later.
+let mutationTail: Promise<unknown> = Promise.resolve();
+function serializeMutation<T>(task: () => Promise<T>): Promise<T> {
+  const run = mutationTail.then(task, task);
+  mutationTail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+/**
+ * Sync directly only when nothing older is waiting in the outbox. Returns
+ * `{ queued: true }` when the op was parked behind older pending ops.
+ */
+async function syncInOrder(
+  operation: ReturnType<typeof createWatchlistQueueOperation>,
+): Promise<{ queued: true } | { queued: false; data: unknown }> {
+  await watchlistQueue.flush();
+  if (watchlistQueue.pendingCount() > 0) {
+    await enqueueAfterRemoteFailure(operation);
+    return { queued: true };
+  }
+  try {
+    return { queued: false, data: await syncWatchlistOperation(operation) };
+  } catch {
+    await enqueueAfterRemoteFailure(operation);
+    return { queued: true };
+  }
+}
+
+// STAB-10: bir satirin yerel id'si sunucudaki id ile ayni olmayabilir (offline
+// eklenip upsert edilen satir). Id'den (user,title) cozumleyebilmek icin bilinen
+// satirlari hatirla; bilinen id'ler icin guncellemeyi (user_id,title_id) ile yap.
+const knownRows = new Map<string, { userId: string; titleId: string }>();
+const KNOWN_ROWS_MAX = 2000;
+function rememberRow(row: { id: string; user_id: string; title_id: string }) {
+  if (knownRows.size >= KNOWN_ROWS_MAX) {
+    const oldest = knownRows.keys().next().value;
+    if (oldest !== undefined) knownRows.delete(oldest);
+  }
+  knownRows.set(row.id, { userId: row.user_id, titleId: row.title_id });
+}
+
 export const watchlistStore = {
   async getWatchlist(userId: string): Promise<LocalWatchlistItem[]> {
-    if (!isSupabaseConfigured) return localDb.getWatchlist(userId);
+    if (!isSupabaseConfigured) {
+      const rows = await localDb.getWatchlist(userId);
+      for (const row of rows) rememberRow(row);
+      return rows;
+    }
 
     // Give durable local mutations a chance to reach the server before a
     // remote read can return an older projection of the same watchlist.
-    await watchlistQueue.hydrate();
     await watchlistQueue.flush();
 
     try {
@@ -87,40 +143,52 @@ export const watchlistStore = {
         .eq('user_id', userId)
         .is('removed_at', null);
       throwIfSupabaseError(error);
-      return z.array(RowSchema).parse(data ?? []);
+      const rows = z.array(RowSchema).parse(data ?? []);
+      for (const row of rows) rememberRow(row);
+      return rows;
     } catch {
       // localDb is the authoritative read source while the network is down;
       // it includes mutations that may still be waiting in the outbox.
-      return localDb.getWatchlist(userId);
+      const rows = await localDb.getWatchlist(userId);
+      for (const row of rows) rememberRow(row);
+      return rows;
     }
   },
 
   async upsertWatchlistItem(item: Omit<LocalWatchlistItem, 'id'>): Promise<LocalWatchlistItem> {
-    const local = await localDb.upsertWatchlistItem(item);
-    if (!isSupabaseConfigured) return local;
+    return serializeMutation(async () => {
+      const local = await tolerateLocalFailure(() => localDb.upsertWatchlistItem(item), {
+        id: Crypto.randomUUID(),
+        ...item,
+      } as LocalWatchlistItem);
+      rememberRow(local);
+      if (!isSupabaseConfigured) return local;
 
-    const operation = createWatchlistQueueOperation({ type: 'upsert', item });
-    await watchlistQueue.flush();
-    try {
-      const data = await syncWatchlistOperation(operation);
-      return RowSchema.parse(data);
-    } catch {
-      await enqueueAfterRemoteFailure(operation);
-      return local;
-    }
+      const operation = createWatchlistQueueOperation({ type: 'upsert', item });
+      const result = await syncInOrder(operation);
+      if (result.queued) return local;
+      try {
+        return RowSchema.parse(result.data);
+      } catch {
+        // The write reached the server but the echoed row is unusable.
+        return local;
+      }
+    });
   },
 
   async updateWatchlistItem(id: string, updates: Partial<LocalWatchlistItem>): Promise<void> {
-    await localDb.updateWatchlistItem(id, updates);
-    if (!isSupabaseConfigured) return;
+    return serializeMutation(async () => {
+      await tolerateLocalFailure(() => localDb.updateWatchlistItem(id, updates), undefined);
+      if (!isSupabaseConfigured) return;
 
-    const operation = createWatchlistQueueOperation({ type: 'update', itemId: id, updates });
-    await watchlistQueue.flush();
-    try {
-      await syncWatchlistOperation(operation);
-    } catch {
-      await enqueueAfterRemoteFailure(operation);
-    }
+      const known = knownRows.get(id);
+      const operation = createWatchlistQueueOperation(
+        known
+          ? { type: 'updateByTitle', userId: known.userId, titleId: known.titleId, updates }
+          : { type: 'update', itemId: id, updates },
+      );
+      await syncInOrder(operation);
+    });
   },
 
   async updateWatchlistItemByTitle(
@@ -128,21 +196,21 @@ export const watchlistStore = {
     titleId: string,
     updates: Partial<LocalWatchlistItem>,
   ): Promise<void> {
-    await localDb.updateWatchlistItemByTitle(userId, titleId, updates);
-    if (!isSupabaseConfigured) return;
+    return serializeMutation(async () => {
+      await tolerateLocalFailure(
+        () => localDb.updateWatchlistItemByTitle(userId, titleId, updates),
+        undefined,
+      );
+      if (!isSupabaseConfigured) return;
 
-    const operation = createWatchlistQueueOperation({
-      type: 'updateByTitle',
-      userId,
-      titleId,
-      updates,
+      const operation = createWatchlistQueueOperation({
+        type: 'updateByTitle',
+        userId,
+        titleId,
+        updates,
+      });
+      await syncInOrder(operation);
     });
-    await watchlistQueue.flush();
-    try {
-      await syncWatchlistOperation(operation);
-    } catch {
-      await enqueueAfterRemoteFailure(operation);
-    }
   },
 };
 

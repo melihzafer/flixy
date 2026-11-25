@@ -2,8 +2,28 @@ jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
 }));
 
-import i18n from '../index';
+import i18n, { loadLocaleBundle } from '../index';
 import en from '../locales/en.json';
+
+describe('i18n lazy loading', () => {
+  it('bundles only en at startup when the device language is en', () => {
+    expect(i18n.hasResourceBundle('en', 'translation')).toBe(true);
+    for (const lang of ['tr', 'bg', 'de', 'es', 'fr', 'pt-BR']) {
+      expect(i18n.hasResourceBundle(lang, 'translation')).toBe(false);
+    }
+  });
+
+  it('loads a locale bundle on demand when the language changes', async () => {
+    await i18n.changeLanguage('tr');
+    expect(i18n.hasResourceBundle('tr', 'translation')).toBe(true);
+    expect(i18n.t('auth.currentPassword')).toBe('Mevcut parola');
+  });
+
+  it('loadLocaleBundle returns a bundle for known languages and {} for unknown', () => {
+    expect(loadLocaleBundle('de')).toHaveProperty('auth');
+    expect(loadLocaleBundle('xx')).toEqual({});
+  });
+});
 
 describe('i18n locales', () => {
   const allLangs = ['en', 'de', 'es', 'fr', 'pt-BR'] as const;

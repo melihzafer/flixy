@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { getCachedTmdbResponse, setCachedTmdbResponse } from './cache.ts';
@@ -20,17 +21,17 @@ import {
 export type RunCatalogueIngestionOptions = {
   supabase: SupabaseClient;
   tmdb: TmdbClient;
-  regions?: string[];
-  kinds?: ContentType[];
-  language?: string;
-  limitPerRegionKind?: number;
+  regions?: string[] | undefined;
+  kinds?: ContentType[] | undefined;
+  language?: string | undefined;
+  limitPerRegionKind?: number | undefined;
   explicitTitles?: Array<{ kind: ContentType; tmdbId: number }>;
-  dryRun?: boolean;
-  cacheTtlHours?: number;
-  useCache?: boolean;
-  sources?: CandidateSource[];
-  batchId?: string;
-  ingestionSource?: 'backfill' | 'changes' | 'trending';
+  dryRun?: boolean | undefined;
+  cacheTtlHours?: number | undefined;
+  useCache?: boolean | undefined;
+  sources?: CandidateSource[] | undefined;
+  batchId?: string | undefined;
+  ingestionSource?: 'backfill' | 'changes' | 'trending' | undefined;
 };
 
 export type CatalogueIngestionResult = IngestWriteSummary & {

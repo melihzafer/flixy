@@ -12,19 +12,27 @@ export default function SettingsPrivacy() {
 
   const onDelete = () => {
     Alert.alert(
-      t('settings.privacy.deleteTitle', 'Delete your account?'),
+      t('settingsPages.privacy.eraseTitle', 'Erase data on this device?'),
       t(
-        'settings.privacy.deleteBody',
+        'settingsPages.privacy.eraseBody',
         'This permanently erases your profile, watchlist, swipe history, and saved login on this device. The action cannot be undone.',
       ),
       [
         { text: t('common.back', 'Back'), style: 'cancel' },
         {
-          text: t('settings.privacy.deleteConfirm', 'Delete'),
+          text: t('settingsPages.privacy.eraseConfirm', 'Erase'),
           style: 'destructive',
           onPress: () =>
             deleteAccount.mutate(undefined, {
               onSuccess: () => router.replace('/(auth)/welcome'),
+              onError: () =>
+                Alert.alert(
+                  t('settingsPages.privacy.eraseFailedTitle', 'Could not erase data'),
+                  t(
+                    'settingsPages.privacy.eraseFailedBody',
+                    'Something went wrong while erasing your data on this device. Please try again.',
+                  ),
+                ),
             }),
         },
       ],
@@ -46,23 +54,24 @@ export default function SettingsPrivacy() {
       />
       <SettingsRow
         label={t('settingsPages.privacy.export', 'Export data')}
-        value={t('settingsPages.privacy.deleteValue', 'Request')}
+        value={t('common.comingSoon', 'Soon')}
         subtitle={t(
-          'settingsPages.privacy.exportSub',
-          'Local export is not enabled yet. Wipe-and-reinstall to start fresh.',
+          'settingsPages.privacy.exportSoonSub',
+          'Data export is not available in the app yet. Contact support to request a copy.',
         )}
+        disabled
       />
       <SettingsRow
-        label={t('settingsPages.privacy.delete', 'Delete account')}
+        label={t('settingsPages.privacy.erase', 'Erase local data')}
         value={
           deleteAccount.isPending
-            ? t('settingsPages.privacy.deleting', 'Deleting')
-            : t('settingsPages.privacy.deleteValue', 'Erase on this device')
+            ? t('settingsPages.privacy.erasing', 'Erasing')
+            : t('settingsPages.privacy.eraseValue', 'This device')
         }
         tone="danger"
         subtitle={t(
-          'settingsPages.privacy.deleteSub',
-          'Removes your profile, watchlist, swipe history, and saved login on this device.',
+          'settingsPages.privacy.eraseSub',
+          'Removes your profile, watchlist, swipe history, and saved login from this device only.',
         )}
         disabled={deleteAccount.isPending}
         onPress={onDelete}

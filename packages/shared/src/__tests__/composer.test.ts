@@ -702,6 +702,45 @@ describe('composeDeck', () => {
     );
   });
 
+  it('penalizes titles similar to ones the user watched and disliked', () => {
+    const similar = mkTitle({
+      id: '00000000-0000-0000-0000-000000000090',
+      genres: ['horror'],
+      popularity: 500,
+    });
+    const other = mkTitle({
+      id: '00000000-0000-0000-0000-000000000091',
+      genres: ['drama'],
+      language: 'ko',
+      kind: 'tv',
+      popularity: 500,
+    });
+    const { cards } = composeDeck({
+      candidates: [similar, other],
+      taste: noTaste,
+      ownedServiceIds: [],
+      passedRecently: new Set(),
+      shownLast7d: new Set(),
+      excludeIds: new Set(),
+      targetSize: 2,
+      dislikedTitleProfiles: [
+        {
+          id: '00000000-0000-0000-0000-000000000092',
+          genres: ['horror'],
+          language: 'en',
+          kind: 'movie',
+        },
+      ],
+    });
+
+    expect(cards[0]?.title.id).toBe(other.id);
+    expect(cards[1]?.trace.negativeFactors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ factor: 'disliked_similarity', contribution: -2 }),
+      ]),
+    );
+  });
+
   it('keeps at least 30% movies and 30% series when both are available', () => {
     const candidates = Array.from({ length: 20 }, (_, index) =>
       mkTitle({

@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 // Thin OMDb client. Used to enrich titles ingested from TMDB with IMDb
 // rating + vote count + awards string. OMDb's free tier is 1000 req/day,
 // so we cache aggressively in tmdb_ingest_cache (same table — namespaced

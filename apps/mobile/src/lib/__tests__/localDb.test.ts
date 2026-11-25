@@ -19,14 +19,24 @@ jest.mock('@react-native-async-storage/async-storage', () => {
   };
 });
 
+// Deterministik id sayaci (jest.mock hoist edildigi icin `mock` oneki gerekmez, `let` TDZ'ye
+// dusmesin diye lazily okunur).
+let uuidCounter = 0;
+
 jest.mock('expo-crypto', () => ({
-  randomUUID: jest.fn(() => `uuid-${Math.random().toString(36).slice(2, 10)}`),
+  randomUUID: jest.fn(() => `uuid-${++uuidCounter}`),
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
   digestStringAsync: jest.fn(async (_algorithm: string, value: string) => `digest-${value}`),
 }));
 
 import type { LocalWatchlistItem } from '../localDb';
-import { localDb } from '../localDb';
+import {
+  LocalDbPersistError,
+  PERSISTED_QUERY_CACHE_KEY,
+  localDb,
+  onLocalDbPersistError,
+  purgeLocalUserData,
+} from '../localDb';
 
 function makeWatchlistItem(
   userId: string,
@@ -44,8 +54,39 @@ function makeWatchlistItem(
   };
 }
 
+// Sadece Date sabitlenir; Promise/timer davranisi gercek kalir (AsyncStorage mock'u async).
+const FIXED_NOW = new Date('2025-06-15T12:00:00.000Z');
+
 describe('localDb', () => {
+  beforeAll(() => {
+    jest.useFakeTimers({
+      now: FIXED_NOW,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+  });
+
+  afterAll(() => {
+    jest.useRealTimers();
+  });
+
   beforeEach(async () => {
+    uuidCounter = 0;
+    jest.setSystemTime(FIXED_NOW);
     await AsyncStorage.clear();
     await localDb.clearUserMemory();
   });
@@ -115,8 +156,16 @@ describe('localDb', () => {
       await localDb.upsertWatchlistItem(makeWatchlistItem(userA, titleA, 'top'));
       await localDb.upsertWatchlistItem(makeWatchlistItem(userB, titleB, 'normal'));
 
-      await localDb.upsertProfile(userA, { name: 'Alice', region: 'US', language: 'en' });
-      await localDb.upsertProfile(userB, { name: 'Bob', region: 'TR', language: 'tr' });
+      await localDb.upsertProfile(userA, {
+        name: 'Alice',
+        region: 'US',
+        language: 'en',
+      });
+      await localDb.upsertProfile(userB, {
+        name: 'Bob',
+        region: 'TR',
+        language: 'tr',
+      });
 
       await localDb.clearUser(userA);
 
@@ -276,7 +325,10 @@ describe('localDb', () => {
       );
       await AsyncStorage.setItem(
         'flixy.local_db.watchlist.v3',
-        JSON.stringify({ schema_version: 1, data: [null, { unexpected: true }] }),
+        JSON.stringify({
+          schema_version: 1,
+          data: [null, { unexpected: true }],
+        }),
       );
 
       await localDb.clearUserMemory();
@@ -318,7 +370,9 @@ describe('localDb', () => {
       );
 
       await localDb.clearUserMemory();
-      const updated = await localDb.upsertPreferences(userId, { notifications_enabled: true });
+      const updated = await localDb.upsertPreferences(userId, {
+        notifications_enabled: true,
+      });
 
       expect(updated.excluded_genres).toEqual([]);
       expect(updated.preferred_languages).toEqual([]);
@@ -421,7 +475,10 @@ describe('localDb', () => {
   describe('handle persistence', () => {
     it('stores handle separately from display name across upserts', async () => {
       const userId = 'user-handle';
-      await localDb.upsertProfile(userId, { name: 'Melih', handle: 'cinephile' });
+      await localDb.upsertProfile(userId, {
+        name: 'Melih',
+        handle: 'cinephile',
+      });
 
       const afterCreate = await localDb.getProfile(userId);
       expect(afterCreate?.handle).toBe('cinephile');
@@ -459,7 +516,11 @@ describe('localDb', () => {
       // upsertProfile. The hook now only passes present keys; this test pins
       // the merge contract the hook relies on.
       const userId = 'user-partial';
-      await localDb.upsertProfile(userId, { name: 'Melih', region: 'TR', language: 'tr' });
+      await localDb.upsertProfile(userId, {
+        name: 'Melih',
+        region: 'TR',
+        language: 'tr',
+      });
 
       // Simulate the fixed hook: edit only the display name.
       await localDb.upsertProfile(userId, { name: 'Melih A.' });
@@ -546,7 +607,9 @@ describe('localDb', () => {
       expect(afterSignUp?.userId).toBe('user-round@flixy.app');
 
       // User data is keyed by that user_id.
-      await localDb.upsertProfile('user-round@flixy.app', { name: 'Roundtrip' });
+      await localDb.upsertProfile('user-round@flixy.app', {
+        name: 'Roundtrip',
+      });
       const profile = await localDb.getProfile('user-round@flixy.app');
       expect(profile?.name).toBe('Roundtrip');
 
@@ -555,6 +618,172 @@ describe('localDb', () => {
       expect(reloaded?.userId).toBe('user-round@flixy.app');
       const profileAfter = await localDb.getProfile(reloaded?.userId ?? '');
       expect(profileAfter?.name).toBe('Roundtrip');
+    });
+  });
+
+  describe('hydration resilience (STAB-02)', () => {
+    const key = 'flixy.local_db.swipes.v3';
+    const swipe = (id: string, userId = 'u1', occurred = '2026-01-01T00:00:00.000Z') => ({
+      event_id: id,
+      user_id: userId,
+      title_id: `t-${id}`,
+      direction: 'left',
+      occurred_at: occurred,
+      session_id: 's',
+      deck_position: 0,
+      region: 'US',
+      filters_snapshot: {},
+    });
+
+    it('never overwrites stored swipes when the swipes read failed', async () => {
+      await AsyncStorage.setItem(
+        key,
+        JSON.stringify({ schema_version: 1, data: [swipe('a'), swipe('b')] }),
+      );
+      const original = (AsyncStorage.getItem as jest.Mock).getMockImplementation();
+      (AsyncStorage.getItem as jest.Mock).mockImplementation(async (k: string) => {
+        if (k === key) throw new Error('Row too big to fit into CursorWindow');
+        return original ? original(k) : null;
+      });
+      const stored = await AsyncStorage.getItem('x');
+      expect(stored).toBeNull();
+      const before = JSON.stringify(await (original as (k: string) => Promise<string | null>)(key));
+
+      // STAB-04: the unloaded key is never written, and the caller is told.
+      await expect(localDb.insertSwipe(swipe('c'))).rejects.toBeInstanceOf(LocalDbPersistError);
+
+      const after = JSON.stringify(await (original as (k: string) => Promise<string | null>)(key));
+      expect(after).toBe(before);
+
+      // Once the read recovers, the stored rows and the in-memory row are merged.
+      (AsyncStorage.getItem as jest.Mock).mockImplementation(original as never);
+      await localDb.insertSwipe(swipe('d'));
+      const ids = (await localDb.getSwipes('u1')).map((s) => s.event_id).sort();
+      expect(ids).toEqual(['a', 'b', 'c', 'd']);
+    });
+
+    it('shares one hydrate across concurrent accessors', async () => {
+      await localDb.clearUserMemory();
+      (AsyncStorage.getItem as jest.Mock).mockClear();
+      await Promise.all([
+        localDb.getSwipes('u1'),
+        localDb.getWatchlist('u1'),
+        localDb.getSwipes('u2'),
+      ]);
+      // 7 keys read exactly once.
+      expect((AsyncStorage.getItem as jest.Mock).mock.calls).toHaveLength(7);
+    });
+
+    it('caps swipe history per user, keeping unsynced rows', async () => {
+      await localDb.insertSwipe({
+        ...swipe('pending', 'cap', '2020-01-01T00:00:00.000Z'),
+        sync_pending: true,
+      });
+      for (let i = 0; i < 3001; i += 1) {
+        await localDb.insertSwipe(
+          swipe(`s${i}`, 'cap', new Date(2021, 0, 1, 0, 0, i).toISOString()),
+        );
+      }
+      const swipes = await localDb.getSwipes('cap');
+      expect(swipes.length).toBe(3000);
+      expect(swipes.some((s) => s.event_id === 'pending')).toBe(true);
+      expect(swipes.some((s) => s.event_id === 's0')).toBe(false);
+    });
+  });
+
+  describe('persist failures (STAB-04)', () => {
+    const swipe = (id: string, userId: string, occurred: string) => ({
+      event_id: id,
+      user_id: userId,
+      title_id: `t-${id}`,
+      direction: 'left',
+      occurred_at: occurred,
+      session_id: 's',
+      deck_position: 0,
+      region: 'US',
+      filters_snapshot: {},
+    });
+
+    afterEach(() => {
+      (AsyncStorage.setItem as jest.Mock).mockClear();
+    });
+
+    it('throws LocalDbPersistError and notifies listeners when the write fails', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const listener = jest.fn();
+      const off = onLocalDbPersistError(listener);
+      (AsyncStorage.setItem as jest.Mock).mockRejectedValueOnce(
+        Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' }),
+      );
+      await expect(localDb.upsertProfile('quota-user', { name: 'x' })).rejects.toBeInstanceOf(
+        LocalDbPersistError,
+      );
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0].isQuota).toBe(true);
+      off();
+      errorSpy.mockRestore();
+    });
+
+    it('keeps best-effort impressions from throwing', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      (AsyncStorage.setItem as jest.Mock).mockRejectedValueOnce(new Error('disk full'));
+      await expect(localDb.recordImpression('imp-user', 't1')).resolves.toBeUndefined();
+      errorSpy.mockRestore();
+    });
+
+    it('evicts old synced swipes and retries once on a failed write', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      for (let i = 0; i < 600; i += 1) {
+        await localDb.insertSwipe(
+          swipe(`e${i}`, 'evict', new Date(2021, 0, 1, 0, 0, i).toISOString()),
+        );
+      }
+      (AsyncStorage.setItem as jest.Mock).mockRejectedValueOnce(new Error('quota exceeded'));
+      await expect(
+        localDb.insertSwipe(swipe('e-new', 'evict', new Date(2022, 0, 1).toISOString())),
+      ).resolves.toBeUndefined();
+      const swipes = await localDb.getSwipes('evict');
+      expect(swipes.length).toBe(500);
+      expect(swipes.some((s) => s.event_id === 'e-new')).toBe(true);
+      expect(swipes.some((s) => s.event_id === 'e0')).toBe(false);
+      errorSpy.mockRestore();
+    });
+  });
+
+  describe('mutation mutex (STAB-31)', () => {
+    const swipe = (id: string, userId: string, occurred: string) => ({
+      event_id: id,
+      user_id: userId,
+      title_id: `t-${id}`,
+      direction: 'left',
+      occurred_at: occurred,
+      session_id: 's',
+      deck_position: 0,
+      region: 'US',
+      filters_snapshot: {},
+    });
+
+    it('does not lose concurrent read-modify-write updates', async () => {
+      await Promise.all([
+        localDb.upsertProfile('mx', { name: 'A' }),
+        localDb.upsertProfile('mx', { handle: 'h' }),
+        localDb.upsertPreferences('mx', { selected_genres: ['g'] }),
+      ]);
+      const profile = await localDb.getProfile('mx');
+      expect(profile?.name).toBe('A');
+      expect(profile?.handle).toBe('h');
+    });
+
+    it('an in-flight write cannot resurrect a user after purgeLocalUserData', async () => {
+      await localDb.insertSwipe(swipe('keep', 'gone', new Date(2022, 0, 1).toISOString()));
+      await AsyncStorage.setItem(PERSISTED_QUERY_CACHE_KEY, '{"x":1}');
+      const inFlight = localDb.insertSwipe(
+        swipe('late', 'gone', new Date(2022, 0, 2).toISOString()),
+      );
+      const purge = purgeLocalUserData('gone');
+      await Promise.all([inFlight, purge]);
+      expect(await localDb.getSwipes('gone')).toEqual([]);
+      expect(await AsyncStorage.getItem(PERSISTED_QUERY_CACHE_KEY)).toBeNull();
     });
   });
 });

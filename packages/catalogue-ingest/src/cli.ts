@@ -1,20 +1,20 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { S3Client } from '@aws-sdk/client-s3';
 import { createClient } from '@supabase/supabase-js';
 import { config as loadDotenv } from 'dotenv';
 
 import { processCatalogueBackfillStep, startCatalogueBackfillJob } from './backfill';
 import { runCatalogueIngestion } from './ingest';
+import { createR2ObjectWriter } from './r2Client';
 import { exportCatalogueToR2 } from './r2Export';
 import { TmdbClient } from './tmdbClient';
 import { CONTENT_TYPES, type ContentType } from './types';
 
 type CliOptions = {
   dryRun: boolean;
-  regions?: string[];
-  kinds?: ContentType[];
-  limit?: number;
+  regions?: string[] | undefined;
+  kinds?: ContentType[] | undefined;
+  limit?: number | undefined;
   explicitTitles: Array<{ kind: ContentType; tmdbId: number }>;
   useCache: boolean;
 };
@@ -23,21 +23,21 @@ type BackfillCliOptions = {
   dryRun: boolean;
   startOnly: boolean;
   kind: ContentType;
-  regions?: string[];
-  batchSize?: number;
-  jobId?: string;
-  snapshotDate?: string;
-  maxCandidates?: number;
-  maxSeconds?: number;
+  regions?: string[] | undefined;
+  batchSize?: number | undefined;
+  jobId?: string | undefined;
+  snapshotDate?: string | undefined;
+  maxCandidates?: number | undefined;
+  maxSeconds?: number | undefined;
   useCache: boolean;
 };
 
 type R2ExportCliOptions = {
-  prefix?: string;
-  batchSize?: number;
-  limit?: number;
-  offset?: number;
-  concurrency?: number;
+  prefix?: string | undefined;
+  batchSize?: number | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+  concurrency?: number | undefined;
   includeAdult: boolean;
   includeHidden: boolean;
   gzip: boolean;
@@ -241,13 +241,10 @@ function createTmdbClient() {
 }
 
 function createR2Client() {
-  return new S3Client({
-    region: 'auto',
+  return createR2ObjectWriter({
     endpoint: requireEnv('R2_ENDPOINT'),
-    credentials: {
-      accessKeyId: requireEnv('R2_ACCESS_KEY_ID'),
-      secretAccessKey: requireEnv('R2_SECRET_ACCESS_KEY'),
-    },
+    accessKeyId: requireEnv('R2_ACCESS_KEY_ID'),
+    secretAccessKey: requireEnv('R2_SECRET_ACCESS_KEY'),
   });
 }
 
@@ -318,7 +315,7 @@ async function runR2Export(argv: string[]): Promise<void> {
   const args = parseR2ExportArgs(argv);
   const result = await exportCatalogueToR2({
     supabase: createSupabaseClient(),
-    s3: createR2Client(),
+    r2: createR2Client(),
     bucket: env('R2_BUCKET_NAME') ?? env('R2_BUCKET') ?? 'flixy',
     prefix: args.prefix ?? env('R2_CATALOGUE_PREFIX') ?? 'catalogue',
     batchSize: args.batchSize,

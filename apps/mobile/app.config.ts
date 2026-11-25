@@ -46,7 +46,7 @@ const config: ExpoConfig = {
     resizeMode: 'contain',
     backgroundColor: '#0A0A0B',
   },
-  assetBundlePatterns: ['**/*'],
+  assetBundlePatterns: ['assets/**'],
   ios: {
     supportsTablet: false,
     bundleIdentifier: 'app.flixy.mobile',
@@ -77,6 +77,21 @@ const config: ExpoConfig = {
     'expo-secure-store',
     'expo-localization',
     'expo-web-browser',
+    [
+      'expo-build-properties',
+      {
+        android: {
+          // R8 + kaynak küçültme: yalnızca release derlemelerini etkiler.
+          enableProguardInReleaseBuilds: true,
+          enableShrinkResourcesInReleaseBuilds: true,
+          useLegacyPackaging: false,
+          // Production'da yalnızca ARM ABI'leri; preview APK emülatör için evrensel kalır.
+          ...(appVariant === 'production' || process.env.ANDROID_ARM_ONLY === '1'
+            ? { buildArchs: ['arm64-v8a', 'armeabi-v7a'] }
+            : {}),
+        },
+      },
+    ],
     [
       '@sentry/react-native/expo',
       {

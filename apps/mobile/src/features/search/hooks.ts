@@ -1,9 +1,9 @@
 import type { Title } from '@flixy/shared';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useRef } from 'react';
 
-import { FALLBACK_TITLES } from '../../lib/fallbackCatalogue';
 import { logger } from '../../lib/logger';
-import { searchTmdbTitles } from '../../lib/tmdb';
+import { searchTmdbTitles, useTmdbLanguage } from '../../lib/tmdb';
 import type { CatalogueDiagnostics, CatalogueFallbackReason } from '../catalogue/hooks';
 
 export type SearchTitlesResult = {
@@ -12,28 +12,13 @@ export type SearchTitlesResult = {
   catalogueV2Enabled: boolean;
 };
 
-export type SearchUiState = 'idle' | 'searching' | 'results' | 'empty' | 'offline_fallback';
-
-function fallbackSearch(query: string): Title[] {
-  const needle = query.toLowerCase();
-  return FALLBACK_TITLES.filter((title) => {
-    const haystack = [
-      title.title,
-      title.originalTitle,
-      title.overview,
-      title.kind,
-      title.releaseYear?.toString(),
-      ...title.genres,
-      ...title.availability.map((a) => a.serviceId),
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-    return haystack.includes(needle);
-  })
-    .sort((a, b) => b.popularity - a.popularity)
-    .slice(0, 40);
-}
+export type SearchUiState =
+  | 'idle'
+  | 'searching'
+  | 'results'
+  | 'empty'
+  | 'offline_fallback'
+  | 'error';
 
 function makeSearchResult(input: {
   titles: Title[];
@@ -60,10 +45,12 @@ function makeSearchResult(input: {
 export function getSearchUiState(input: {
   query: string;
   isFetching: boolean;
+  isError?: boolean;
   result?: SearchTitlesResult | null;
 }): SearchUiState {
   if (input.query.trim().length < 2) return 'idle';
   if (input.isFetching) return 'searching';
+  if (input.isError) return 'error';
   const diagnostics = input.result?.diagnostics;
   if (diagnostics?.fallbackReason === 'query_failed') {
     return 'offline_fallback';
@@ -73,44 +60,37 @@ export function getSearchUiState(input: {
 
 export function useSearchTitles(query: string) {
   const trimmed = query.trim();
-  return useQuery({
-    queryKey: ['search', trimmed],
+  const lastGood = useRef<SearchTitlesResult | null>(null);
+  const language = useTmdbLanguage();
+  const result = useQuery({
+    queryKey: ['search', language, trimmed],
     enabled: trimmed.length >= 2,
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 30, // 30 minutes
-    queryFn: async () => {
+    retry: 1,
+    queryFn: async ({ signal }) => {
       try {
-        const liveResults = await searchTmdbTitles(trimmed);
-        if (liveResults.length > 0) {
-          return makeSearchResult({
-            titles: liveResults,
-            liveCandidateCount: liveResults.length,
-            fallbackReason: null,
-            isFallback: false,
-            catalogueV2Enabled: false,
-          });
-        }
-
+        const liveResults = await searchTmdbTitles(trimmed, { signal, language });
         return makeSearchResult({
-          titles: [],
-          liveCandidateCount: 0,
+          titles: liveResults,
+          liveCandidateCount: liveResults.length,
           fallbackReason: null,
           isFallback: false,
           catalogueV2Enabled: false,
         });
       } catch (error) {
-        logger.warn('search query failed; using fallback search', {
+        if (signal.aborted) throw error;
+        // Hata "sonuç yok" gibi gösterilmemeli; UI error + Retry gösterir.
+        logger.warn('search query failed', {
           query: trimmed,
           message: error instanceof Error ? error.message : String(error),
         });
-        return makeSearchResult({
-          titles: fallbackSearch(trimmed),
-          liveCandidateCount: null,
-          fallbackReason: 'query_failed',
-          isFallback: true,
-          catalogueV2Enabled: false,
-        });
+        throw error;
       }
     },
   });
+  if (result.data && !result.isPlaceholderData) lastGood.current = result.data;
+  // Hata durumunda önceki başarılı sonuçlar görünür kalsın.
+  const staleData = result.data ?? lastGood.current;
+  return { ...result, staleData };
 }

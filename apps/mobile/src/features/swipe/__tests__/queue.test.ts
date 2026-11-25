@@ -1,5 +1,7 @@
 const insert = jest.fn();
-const updateEq = jest.fn();
+const updateSelect = jest.fn();
+const updateEq = jest.fn(() => ({ select: updateSelect }));
+const getSession = jest.fn();
 const update = jest.fn(() => ({ eq: updateEq }));
 const from = jest.fn(() => ({ insert, update }));
 const insertSwipe = jest.fn();
@@ -19,7 +21,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 jest.mock('../../../lib/supabase', () => ({
   isSupabaseConfigured: true,
-  supabase: { from },
+  supabase: { from, auth: { getSession } },
 }));
 
 jest.mock('../../../lib/localDb', () => ({
@@ -27,7 +29,7 @@ jest.mock('../../../lib/localDb', () => ({
 }));
 
 jest.mock('../../../lib/logger', () => ({
-  logger: { warn: jest.fn() },
+  logger: { warn: jest.fn(), error: jest.fn() },
 }));
 
 jest.mock('../../telemetry/events', () => ({
@@ -57,14 +59,15 @@ describe('remote swipe synchronization', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     insert.mockResolvedValue({ error: null });
-    updateEq.mockResolvedValue({ error: null });
+    updateSelect.mockResolvedValue({ data: [{ event_id: 'x' }], error: null });
+    getSession.mockResolvedValue({ data: { session: null }, error: null });
     getSwipes.mockResolvedValue([]);
     getPendingSwipes.mockResolvedValue([]);
     insertSwipe.mockResolvedValue(undefined);
     updateSwipe.mockResolvedValue(undefined);
     mockAsyncStorageGetItem.mockResolvedValue(null);
     mockAsyncStorageSetItem.mockResolvedValue(undefined);
-    useSwipeQueue.setState({ pending: [], inFlight: false, lastError: null });
+    useSwipeQueue.setState({ pending: [], pendingUndos: [], inFlight: false, lastError: null });
   });
 
   it('records the local projection before it synchronizes remotely', async () => {
@@ -188,6 +191,57 @@ describe('remote swipe synchronization', () => {
     expect(insertSwipe).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a 42501 rejection queued while there is no valid session', async () => {
+    insert.mockResolvedValue({ error: { code: '42501', message: 'rls' } });
+
+    await expect(syncSwipeEvent(swipe)).rejects.toMatchObject({ code: '42501' });
+    expect(updateSwipe).not.toHaveBeenCalledWith(swipe.eventId, { sync_pending: false });
+  });
+
+  it('drops a 42501 rejection only for a valid session of the same user', async () => {
+    insert.mockResolvedValue({ error: { code: '42501', message: 'rls' } });
+    getSession.mockResolvedValue({
+      data: { session: { user: { id: swipe.userId }, expires_at: Date.now() / 1000 + 600 } },
+      error: null,
+    });
+
+    await expect(syncSwipeEvent(swipe)).resolves.toBeUndefined();
+    expect(updateSwipe).toHaveBeenCalledWith(swipe.eventId, { sync_pending: false });
+  });
+
+  it('drops an event that belongs to a different signed-in user', async () => {
+    insert.mockResolvedValue({ error: { code: '42501', message: 'rls' } });
+    getSession.mockResolvedValue({
+      data: { session: { user: { id: 'someone-else' }, expires_at: Date.now() / 1000 + 600 } },
+      error: null,
+    });
+
+    await expect(syncSwipeEvent(swipe)).resolves.toBeUndefined();
+    expect(updateSwipe).toHaveBeenCalledWith(swipe.eventId, { sync_pending: false });
+  });
+
+  it('queues an undo op when the remote update touched no rows', async () => {
+    updateSelect.mockResolvedValue({ data: [], error: null });
+
+    await syncSwipeUndo(swipe.eventId);
+
+    expect(useSwipeQueue.getState().pendingUndos).toContain(swipe.eventId);
+  });
+
+  it('keeps swipes enqueued while hydrate is awaiting storage', async () => {
+    const late = { ...swipe, eventId: '00000000-0000-4000-a000-0000000000aa' };
+    // Keep the late swipe queued (transient failure) so the merge is observable.
+    insert.mockResolvedValue({ error: { code: '503', message: 'unavailable' } });
+    mockAsyncStorageGetItem.mockImplementation(async () => {
+      await useSwipeQueue.getState().enqueue(late);
+      return null;
+    });
+
+    await useSwipeQueue.getState().hydrate();
+
+    expect(useSwipeQueue.getState().pending.map((e) => e.eventId)).toContain(late.eventId);
+  });
+
   it('classifies permanent vs transient sync errors', () => {
     for (const code of ['23502', '23503', '23514', '22P02', '42501', '42703']) {
       expect(isPermanentSwipeSyncError({ code })).toBe(true);
@@ -219,7 +273,7 @@ describe('remote swipe synchronization', () => {
   });
 
   it('keeps the local undo when the remote undo fails', async () => {
-    updateEq.mockRejectedValue({ code: '503', message: 'offline' });
+    updateSelect.mockRejectedValue({ code: '503', message: 'offline' });
 
     await expect(syncSwipeUndo(swipe.eventId)).resolves.toBeUndefined();
 
@@ -291,5 +345,43 @@ describe('remote swipe synchronization', () => {
     expect(insertSwipe).toHaveBeenCalledWith(
       expect.objectContaining({ event_id: swipe.eventId, sync_pending: true }),
     );
+  });
+
+  it('does not crash when the local db write fails (STAB-04)', async () => {
+    insertSwipe.mockRejectedValue(new Error('QuotaExceededError'));
+    updateSwipe.mockRejectedValue(new Error('QuotaExceededError'));
+
+    await expect(useSwipeQueue.getState().enqueue(swipe)).resolves.toBeUndefined();
+    await expect(syncSwipeEvent(swipe)).resolves.toBeUndefined();
+    // Remote insert still ran even though the local copy could not be written.
+    expect(insert).toHaveBeenCalled();
+  });
+
+  it('purge() drops every queued event and persists the empty queue', async () => {
+    useSwipeQueue.setState({ pending: [swipe] });
+
+    await useSwipeQueue.getState().purge();
+
+    expect(useSwipeQueue.getState().pending).toEqual([]);
+    expect(mockAsyncStorageSetItem).toHaveBeenLastCalledWith('flixy.swipe_queue.v2', '[]');
+    // Local swipe history is never deleted by a purge.
+    expect(updateSwipe).not.toHaveBeenCalled();
+  });
+
+  it('purge(userId) only drops events of that user', async () => {
+    const other = { ...swipe, eventId: '00000000-0000-4000-a000-000000000009', userId: 'other' };
+    useSwipeQueue.setState({ pending: [swipe, other] });
+
+    await useSwipeQueue.getState().purge(swipe.userId);
+
+    expect(useSwipeQueue.getState().pending).toEqual([other]);
+  });
+
+  it('purge() does not throw when storage fails', async () => {
+    mockAsyncStorageSetItem.mockRejectedValue(new Error('storage full'));
+    useSwipeQueue.setState({ pending: [swipe] });
+
+    await expect(useSwipeQueue.getState().purge()).resolves.toBeUndefined();
+    expect(useSwipeQueue.getState().pending).toEqual([]);
   });
 });

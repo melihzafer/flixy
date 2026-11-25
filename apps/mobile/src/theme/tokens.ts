@@ -5,8 +5,8 @@
  * (geometric sans). Palette is dark-first per FSD § 4.0 with a single brand
  * accent at #FF4D1C and four semantic swipe colors (right/left/up/down).
  *
- * Single source of truth for non-Tailwind consumers (Reanimated worklets,
- * StatusBar, navigation theme). Mirror any changes here in tailwind.config.js.
+ * Single source of truth for styling tokens (Reanimated worklets,
+ * StatusBar, navigation theme).
  */
 
 export const colors = {
@@ -22,7 +22,7 @@ export const colors = {
 
   // Type
   text: '#F5F5F0',
-  textMuted: 'rgba(245,245,240,0.45)',
+  textMuted: 'rgba(245,245,240,0.62)',
   textDim: 'rgba(245,245,240,0.30)',
 
   // Brand

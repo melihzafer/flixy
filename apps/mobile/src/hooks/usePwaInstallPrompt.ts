@@ -7,6 +7,7 @@ import {
   recordInstallDismissed,
 } from '../lib/pwaInstall';
 import { isIosWebBrowser, isStandaloneDisplayMode, isWebPlatform } from '../lib/pwaInstallPlatform';
+import { bumpPwaVisit, hasEnoughVisits } from '../lib/pwaVisits';
 
 type BeforeInstallPromptEvent = Event & {
   readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -54,6 +55,8 @@ export function usePwaInstallPrompt() {
       void (async () => {
         if (cancelled || isStandaloneDisplayMode()) return;
         if (await isInInstallCooldown(Date.now())) return;
+        // Engagement gate: yalnızca birkaç ayrı oturum kullanıldıktan sonra sor.
+        if (!hasEnoughVisits(await bumpPwaVisit()) || cancelled) return;
 
         if (isIosWebBrowser()) {
           shownThisSessionRef.current = true;
@@ -92,10 +95,15 @@ export function usePwaInstallPrompt() {
     }
   }, []);
 
+  /** Sheet'i yalnızca görsel olarak kapatır (backdrop / geri tuşu); bekleme süresi başlatmaz. */
+  const close = useCallback(() => {
+    setVisible(false);
+  }, []);
+
   const dismiss = useCallback(async () => {
     setVisible(false);
     await recordInstallDismissed(Date.now());
   }, []);
 
-  return { visible, platform, install, dismiss };
+  return { visible, platform, install, dismiss, close };
 }

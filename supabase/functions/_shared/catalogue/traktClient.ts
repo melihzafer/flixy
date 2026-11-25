@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 // Thin Trakt API client. Public endpoints (no OAuth) are sufficient for
 // the trending signal we want — no user auth needed. Trakt's free tier
 // is generous (no daily cap, just rate limits).

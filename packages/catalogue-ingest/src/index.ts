@@ -10,3 +10,4 @@ export * from './tmdbClient';
 export * from './traktClient';
 export * from './traktSync';
 export * from './types';
+export * from './r2Client';

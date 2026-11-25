@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 export const CONTENT_TYPES = ['movie', 'tv'] as const;
 
 export type ContentType = (typeof CONTENT_TYPES)[number];

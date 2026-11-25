@@ -13,3 +13,4 @@ export * from './schemas/deck';
 export * from './schemas/watchlist';
 export * from './composer';
 export * from './taste';
+export * from './rating';

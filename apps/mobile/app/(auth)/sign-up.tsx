@@ -1,11 +1,10 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
-import { Controller, useForm } from 'react-hook-form';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { type SignUpInput, SignUpInputSchema } from '@flixy/shared';
+import { SignUpInputSchema } from '@flixy/shared';
 
 import { Button } from '../../src/components/Button';
 import { Input } from '../../src/components/Input';
@@ -14,7 +13,9 @@ import { SocialButton } from '../../src/components/SocialButton';
 import { Text } from '../../src/components/Text';
 import { useOAuthSignIn, useSignUp } from '../../src/features/auth/hooks';
 import { useAuthRedirect } from '../../src/features/auth/useAuthRedirect';
+import { useZodForm } from '../../src/features/auth/useZodForm';
 import { events } from '../../src/features/telemetry/events';
+import { isSupabaseConfigured, supabase } from '../../src/lib/supabase';
 import { colors, fonts } from '../../src/theme/tokens';
 
 export default function SignUp() {
@@ -22,26 +23,40 @@ export default function SignUp() {
   const insets = useSafeAreaInsets();
   const signUp = useSignUp();
   const oauth = useOAuthSignIn();
-  const {
-    control,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<SignUpInput>({
-    resolver: zodResolver(SignUpInputSchema),
-    defaultValues: { email: '', password: '' },
-  });
+  const form = useZodForm(SignUpInputSchema, { email: '', password: '' });
+  const { errors } = form;
 
   useAuthRedirect();
 
-  const onSubmit = (values: SignUpInput) => {
+  // Onay e-postasini tekrar gonderme (bekleme suresiyle)
+  const RESEND_COOLDOWN = 30;
+  const [cooldown, setCooldown] = useState(0);
+  const [resendState, setResendState] = useState<'idle' | 'sent' | 'error'>('idle');
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(id);
+  }, [cooldown]);
+
+  const onSubmit = form.submit((values) => {
     signUp.mutate(values, {
       onSuccess: (data) => {
         if (data.session) router.replace('/');
       },
     });
-  };
+  });
 
   const showCheckInbox = signUp.isSuccess && !signUp.data?.session;
+
+  const onResend = async () => {
+    const email = signUp.variables?.email?.trim().toLowerCase();
+    if (!email || cooldown > 0 || !isSupabaseConfigured) return;
+    setCooldown(RESEND_COOLDOWN);
+    setResendState('idle');
+    const { error } = await supabase.auth.resend({ type: 'signup', email });
+    setResendState(error ? 'error' : 'sent');
+  };
 
   return (
     <Screen scroll={false}>
@@ -129,42 +144,31 @@ export default function SignUp() {
 
             <View style={{ height: 8 }} />
 
-            <Controller
-              control={control}
-              name="email"
-              render={({ field: { onChange, value, onBlur } }) => (
-                <Input
-                  label={t('auth.email')}
-                  placeholder={t('auth.emailPlaceholder')}
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  keyboardType="email-address"
-                  textContentType="username"
-                  error={errors.email?.message ?? null}
-                />
-              )}
+            <Input
+              label={t('auth.email')}
+              placeholder={t('auth.emailPlaceholder')}
+              value={form.values.email}
+              onChangeText={(v) => form.setValue('email', v)}
+              onBlur={() => form.touch('email')}
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              error={errors.email ?? null}
             />
-            <Controller
-              control={control}
-              name="password"
-              render={({ field: { onChange, value, onBlur } }) => (
-                <Input
-                  label={t('auth.password')}
-                  placeholder={t('auth.passwordPlaceholder')}
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  secureTextEntry
-                  autoComplete="new-password"
-                  textContentType="newPassword"
-                  showPasswordLabel={t('auth.showPassword')}
-                  hidePasswordLabel={t('auth.hidePassword')}
-                  error={errors.password?.message ?? null}
-                />
-              )}
+            <Input
+              label={t('auth.password')}
+              placeholder={t('auth.passwordPlaceholder')}
+              value={form.values.password}
+              onChangeText={(v) => form.setValue('password', v)}
+              onBlur={() => form.touch('password')}
+              secureTextEntry
+              autoComplete="new-password"
+              textContentType="newPassword"
+              showPasswordLabel={t('auth.showPassword')}
+              hidePasswordLabel={t('auth.hidePassword')}
+              helperText={t('auth.passwordHint')}
+              error={errors.password ?? null}
             />
 
             {signUp.isError ? (
@@ -191,6 +195,52 @@ export default function SignUp() {
                 {t('auth.checkInbox')}
               </Text>
             ) : null}
+            {showCheckInbox && isSupabaseConfigured ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('auth.resendEmail')}
+                accessibilityState={{ disabled: cooldown > 0 }}
+                disabled={cooldown > 0}
+                hitSlop={8}
+                onPress={() => void onResend()}
+                style={({ pressed }) => ({
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: 44,
+                  opacity: cooldown > 0 ? 0.5 : pressed ? 0.6 : 1,
+                })}
+              >
+                <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: colors.accent }}>
+                  {cooldown > 0
+                    ? t('auth.resendEmailIn', { seconds: cooldown })
+                    : t('auth.resendEmail')}
+                </Text>
+              </Pressable>
+            ) : null}
+            {resendState === 'sent' && showCheckInbox ? (
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: colors.right,
+                  fontFamily: fonts.body,
+                  textAlign: 'center',
+                }}
+              >
+                {t('auth.resendEmailSent')}
+              </Text>
+            ) : null}
+            {resendState === 'error' && showCheckInbox ? (
+              <Text
+                style={{
+                  fontSize: 12,
+                  color: colors.left,
+                  fontFamily: fonts.body,
+                  textAlign: 'center',
+                }}
+              >
+                {t('auth.errors.generic')}
+              </Text>
+            ) : null}
           </View>
         </ScrollView>
 
@@ -205,16 +255,17 @@ export default function SignUp() {
           <Button
             label={t('auth.createAccount')}
             loading={signUp.isPending}
+            disabled={showCheckInbox}
             onPress={() => {
               events.authCreateAccountTapped('sign_up');
-              void handleSubmit(onSubmit)();
+              onSubmit();
             }}
           />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('auth.signIn')}
             hitSlop={8}
-            onPress={() => router.replace('/(auth)/sign-in')}
+            onPress={() => router.push('/(auth)/sign-in')}
             style={({ pressed }) => ({
               alignItems: 'center',
               justifyContent: 'center',

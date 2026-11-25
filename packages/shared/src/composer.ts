@@ -36,6 +36,8 @@ export type ComposeOptions = {
   forYou?: boolean;
   /** Metadata from passed titles; ids remain hard-excluded only via excludeIds. */
   passedTitleProfiles?: readonly PassedTitleProfile[] | null;
+  /** Watched titles rated badly; a stronger version of the pass penalty. */
+  dislikedTitleProfiles?: readonly PassedTitleProfile[] | null;
 };
 
 export type ComposeResult = {
@@ -231,6 +233,7 @@ const PASS_SIMILARITY_GENRE_WEIGHT = 0.55;
 const PASS_SIMILARITY_LANGUAGE_WEIGHT = 0.3;
 const PASS_SIMILARITY_KIND_WEIGHT = 0.15;
 const PASS_SIMILARITY_PENALTY_WEIGHT = 1.25;
+const DISLIKED_SIMILARITY_PENALTY_WEIGHT = 2;
 
 function normalized(value: string | null | undefined): string {
   return value?.trim().toLowerCase() ?? '';
@@ -559,6 +562,7 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
     : null;
   const forYou = opts.forYou === true;
   const passedTitleProfiles = passedTitleProfileArray(opts.passedTitleProfiles);
+  const dislikedTitleProfiles = passedTitleProfileArray(opts.dislikedTitleProfiles);
 
   // Cold-start weighting: popularity dominates when signal is thin. In
   // "For You" mode we tilt even harder toward personalization + remote recos so
@@ -615,6 +619,8 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
     const country = countryScore(t, preferredCountries);
     const passSimilarityValue = passSimilarity(t, passedTitleProfiles);
     const passSimilarityPenalty = -PASS_SIMILARITY_PENALTY_WEIGHT * passSimilarityValue;
+    const dislikedPenalty =
+      -DISLIKED_SIMILARITY_PENALTY_WEIGHT * passSimilarity(t, dislikedTitleProfiles);
     const forYouBoost = forYou && taste.totalSwipes > 0 ? FOR_YOU_BOOST : 0;
     const jitter = userJitter(t.id, userSeed);
     const factors = [
@@ -626,6 +632,7 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
       { factor: 'vibe', contribution: wVibes * vibe },
       { factor: 'country', contribution: wCountry * country },
       { factor: 'pass_similarity', contribution: passSimilarityPenalty },
+      { factor: 'disliked_similarity', contribution: dislikedPenalty },
       { factor: 'for_you', contribution: forYouBoost },
       { factor: 'stable_jitter', contribution: jitter },
     ];
@@ -638,6 +645,7 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
       wVibes * vibe +
       wCountry * country +
       passSimilarityPenalty +
+      dislikedPenalty +
       forYouBoost +
       jitter;
     return {

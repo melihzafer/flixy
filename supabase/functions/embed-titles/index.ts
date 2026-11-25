@@ -5,9 +5,10 @@
 // key. Cron-driven in small batches; idempotent (already-embedded titles are
 // skipped by get_titles_needing_embeddings).
 
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.104.1';
 
 import { backfillEmbeddings } from '../_shared/catalogue/embeddings.ts';
+import { isValidCronAuth } from '../_shared/cronAuth.ts';
 
 // Minimal declaration for the edge-runtime built-in inference API.
 declare const Supabase: {
@@ -32,6 +33,12 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+// 1..100 arası sıkıştır; geçersiz değer varsayılana (undefined) düşer.
+function clampBatchSize(n: unknown): number | undefined {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return undefined;
+  return Math.min(Math.max(1, Math.floor(n)), 100);
+}
+
 function requireEnv(name: string): string {
   const value = Deno.env.get(name);
   if (!value) throw new Error(`Missing env: ${name}`);
@@ -45,7 +52,7 @@ Deno.serve(async (req: Request) => {
 
   const expected = Deno.env.get('CRON_SECRET');
   if (!expected) return jsonResponse(500, { ok: false, error: 'cron_secret_unset' });
-  if ((req.headers.get('authorization') ?? '') !== `Bearer ${expected}`) {
+  if (!(await isValidCronAuth(req.headers.get('authorization') ?? '', expected))) {
     return jsonResponse(401, { ok: false, error: 'unauthorized' });
   }
 
@@ -63,10 +70,8 @@ Deno.serve(async (req: Request) => {
     supabaseUrl = requireEnv('SUPABASE_URL');
     serviceRoleKey = requireEnv('SUPABASE_SERVICE_ROLE_KEY');
   } catch (error) {
-    return jsonResponse(500, {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    console.error('embed-titles: env setup failed', error);
+    return jsonResponse(500, { ok: false, error: 'internal' });
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
@@ -81,14 +86,12 @@ Deno.serve(async (req: Request) => {
     const summary = await backfillEmbeddings({
       supabase,
       embed,
-      batchSize: body.batchSize,
+      batchSize: clampBatchSize(body.batchSize),
       dryRun: body.dryRun ?? false,
     });
     return jsonResponse(200, { ok: true, ...summary });
   } catch (error) {
-    return jsonResponse(500, {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    console.error('embed-titles: backfill failed', error);
+    return jsonResponse(500, { ok: false, error: 'internal' });
   }
 });

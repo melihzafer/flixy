@@ -20,6 +20,8 @@ import {
 import { isHandleAvailable, useProfile, useUpdateProfile } from '../../src/features/profile/hooks';
 import { colors, fonts, radii, spacing } from '../../src/theme/tokens';
 
+const HANDLE_CHECK_DEBOUNCE_MS = 350;
+
 export default function EditProfile() {
   const { t } = useTranslation();
   const { data: profile } = useProfile();
@@ -32,6 +34,9 @@ export default function EditProfile() {
   const [hydrated, setHydrated] = useState(false);
   const [handleTaken, setHandleTaken] = useState(false);
   const [checkingHandle, setCheckingHandle] = useState(false);
+  const [handleCheckFailed, setHandleCheckFailed] = useState(false);
+  const [handleCheckNonce, setHandleCheckNonce] = useState(0);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
     if (profile && !hydrated) {
@@ -52,31 +57,46 @@ export default function EditProfile() {
   const nameOk = nameTrimmed.length > 0 && nameTrimmed.length <= 80;
 
   // Check handle availability when it's format-valid, non-empty, and changed.
+  // handleCheckNonce: 'Try again' ile kontrolü yeniden tetiklemek için bilinçli bağımlılık.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: nonce retry trigger
   useEffect(() => {
     if (!hydrated) return;
+    setHandleCheckFailed(false);
     if (trimmedHandle.length === 0) {
       setHandleTaken(false);
+      setCheckingHandle(false);
       return;
     }
     if (!handleFormatOk) {
       setHandleTaken(false);
+      setCheckingHandle(false);
       return;
     }
     if (trimmedHandle === (profile?.handle ?? '')) {
       setHandleTaken(false);
+      setCheckingHandle(false);
       return;
     }
     let cancelled = false;
     setCheckingHandle(true);
-    void isHandleAvailable(trimmedHandle, currentUserId).then((available) => {
-      if (cancelled) return;
-      setHandleTaken(!available);
-      setCheckingHandle(false);
-    });
+    // Her tuş vuruşunda sorgu atmamak için kısa bir debounce.
+    const timer = setTimeout(async () => {
+      try {
+        const available = await isHandleAvailable(trimmedHandle, currentUserId);
+        if (cancelled) return;
+        setHandleTaken(!available);
+      } catch {
+        if (cancelled) return;
+        setHandleCheckFailed(true);
+      } finally {
+        if (!cancelled) setCheckingHandle(false);
+      }
+    }, HANDLE_CHECK_DEBOUNCE_MS);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [trimmedHandle, handleFormatOk, profile?.handle, currentUserId, hydrated]);
+  }, [trimmedHandle, handleFormatOk, profile?.handle, currentUserId, hydrated, handleCheckNonce]);
 
   const handleError = !handleFormatOk
     ? t(
@@ -101,17 +121,24 @@ export default function EditProfile() {
     avatarId === initialAvatarId;
 
   const canSave =
-    hydrated && nameOk && handleFormatOk && !handleTaken && !checkingHandle && !nothingChanged;
+    hydrated &&
+    nameOk &&
+    handleFormatOk &&
+    !handleTaken &&
+    !checkingHandle &&
+    !handleCheckFailed &&
+    !nothingChanged;
 
   const save = () => {
     if (!canSave) return;
+    setSaveFailed(false);
     update.mutate(
       {
         display_name: nameTrimmed || null,
         handle: trimmedHandle || null,
         avatar_url: avatarId,
       },
-      { onSuccess: () => router.back() },
+      { onSuccess: () => router.back(), onError: () => setSaveFailed(true) },
     );
   };
 
@@ -143,7 +170,7 @@ export default function EditProfile() {
               <Pressable
                 key={avatar.id}
                 accessibilityRole="button"
-                accessibilityLabel={avatar.id}
+                accessibilityLabel={t(`settingsPages.editProfile.avatars.${avatar.id}`, avatar.id)}
                 accessibilityState={{ selected }}
                 hitSlop={4}
                 onPress={() => setAvatarId(avatar.id)}
@@ -193,6 +220,31 @@ export default function EditProfile() {
         accessibilityLabel={t('settingsPages.editProfile.handle', 'Handle')}
       />
 
+      {handleCheckFailed ? (
+        <View style={styles.inlineError}>
+          <Text accessibilityRole="alert" style={styles.inlineErrorText}>
+            {t(
+              'settingsPages.editProfile.handleCheckFailed',
+              'Could not check this handle. Try again.',
+            )}
+          </Text>
+          <Button
+            label={t('common.retry', 'Try again')}
+            variant="secondary"
+            onPress={() => setHandleCheckNonce((n) => n + 1)}
+          />
+        </View>
+      ) : null}
+
+      {saveFailed ? (
+        <Text accessibilityRole="alert" style={styles.inlineErrorText}>
+          {t(
+            'settingsPages.editProfile.saveFailed',
+            'Could not save your profile. Check your connection and try again.',
+          )}
+        </Text>
+      ) : null}
+
       <Button
         label={t('settingsPages.editProfile.save', 'Save profile')}
         onPress={save}
@@ -204,6 +256,15 @@ export default function EditProfile() {
 }
 
 const styles = StyleSheet.create({
+  inlineError: {
+    gap: spacing[2],
+  },
+  inlineErrorText: {
+    color: colors.left,
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 19,
+  },
   avatarSection: {
     alignItems: 'center',
     gap: spacing[3],

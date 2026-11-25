@@ -11,6 +11,8 @@
 - [2026-05-02] User wants every created Supabase migration pushed/applied to the DB as part of the task, not only written.
 - [2026-05-02] User expects feature flags to be read through the real API/PostHog path, not approximated with local hardcoded switches.
 - [2026-06-20] User wants the running Android emulator used for mobile UI/testing whenever available, including future sessions.
+- [2026-11-14] For audits/fan-outs the user restricts subagents to Sonnet 5.5 and Haiku 5.5 at MEDIUM effort only — never Opus/Fable subagents. Wants big exhaustive UX lists (100+ issues).
+- [2026-11-14] Full audit lives at `docs/audit/2026-11-14-full-audit.md` (377 findings, P0/P1 adversarially verified). Check it before re-auditing; mark items fixed there.
 
 ## Key Learnings
 
@@ -143,3 +145,15 @@
 - [2026-07-06] Promo code system (migration 0025): `promo_codes` + `redeemed_promo_codes` tables are server-controlled — clients have NO direct table access (all CRUD revoked, RLS enabled with zero policies = deny-all). Redemption flows only through `redeem_promo_code(input_code)` SECURITY DEFINER RPC, which atomically validates (active, not expired, not sold out, not already redeemed by caller), creates a `user_subscriptions` row with `provider='promo'`, and logs the redemption. MZHUNLIMITED = perpetual Gold (duration_days null), MZH1 = 30-day Gold bonus. Anonymous users are rejected at the RPC level. Mobile `parseRedemptionResult` lives in a pure `promoCodes.ts` file (no native imports) so it is Jest-testable without ESM transform issues.
 - [2026-07-06] Plan status in the UI must ALWAYS come from `useEntitlements()` snapshot (`PLAN_NAMES[plan_id]`), never a hardcoded `'Free'`/`t('profile.row.accountFree')`. The promo `onSuccess` already invalidates `['entitlements']`, so once a surface reads the snapshot it reflects Gold/Bronze immediately. settings.tsx "Account management" and settings-account.tsx "Subscription" were hardcoded and lied "Free" after a successful Gold promo redemption.
 - [2026-07-06] PWA install-prompt gating: `Platform.OS === 'web'` first (native APK never mounts `PwaInstallModal`, checked at both the `_layout.tsx` mount site and inside the component), then platform-specific UI — Chromium/desktop captures the real `beforeinstallprompt` event and shows a custom install button; iOS/Safari (detected by UA regex + iPadOS-masquerading-as-Mac touch check, since it never fires `beforeinstallprompt`) shows numbered manual "Share -> Add to Home Screen" steps instead of a fake button. Gated to the main tabs only (`useSegments()[0] === '(app)' && [1] === '(tabs)'`, never auth/onboarding/paywall/settings), shown once per session after a 4s delay, and persisted via AsyncStorage cooldown (7 days after 1st dismiss, 30 days after 2nd+, permanent after accept).
+- [2026-08-08] The static Expo web bundle is emitted as a classic script: keep Metro package-export resolution disabled so Zustand resolves its CommonJS entry and does not leave `import.meta.env` in the bundle. Use the non-persisted `QueryClientProvider` on web; persisted query hydration remains a native-only concern.
+- [2026-08-08] Desktop web capture is a real product surface, not an oversized phone canvas: shared `Screen` content is capped at 720px and centered, while the bottom tab bar remains full-width. Watchlist filter/action controls keep a 44px minimum touch target.
+
+- [2026-11-25] Taste engine: an unrated "Seen" is a weak positive (0.5); rating (0.5-10) overrides reaction, which overrides list state (packages/shared/src/rating.ts). A chip and a score are one opinion: setting either clears the other.
+- [2026-11-25] `WATCHLIST_SELECT` is `*` so reads survive a DB without migration 0042; reaction/rating WRITES still need the migration applied. New watchlist columns must be added to `WatchlistRowSchema` or the queue strips them.
+- [2026-11-25] User wants a numeric score (e.g. 5.6/10) available wherever a title is marked watched.
+- [2026-11-25] User says the Supabase project is still staging: pushing migrations and creating test accounts is fine. Features must work on web as well as the APK.
+- [2026-11-25] Supabase CLI: scoop shim is broken; run `~/scoop/apps/supabase/2.109.0/supabase.exe`. `SUPABASE_ACCESS_TOKEN` in root .env.local is rejected (401); use the dashboard via Chrome for auth settings.
+- [2026-11-25] Never make a discovery session before auth has loaded; locally made sessions must be `offline: true` so swipes don't reference a missing `discovery_sessions` row.
+- [2026-11-25] Deck queue invariant allows reordering ONLY beyond the 3 visible unswiped cards (`rerankTail`), applied by mutating the queue once per swipe.
+- [2026-11-25] Edge free tier: embed-titles works at batchSize 10-20 only; catalogue backfill_step always hits WORKER_RESOURCE_LIMIT. Load more titles with `packages/catalogue-ingest` CLI locally (--write --movie=ids --tv=ids).
+- [2026-11-25] User writes in Turkish casually; answer in Turkish when they do.

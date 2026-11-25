@@ -1,7 +1,11 @@
 {
   "app": {
     "name": "Flixy",
-    "tagline": "Swipe. Discover. Watch."
+    "tagline": "Swipe. Discover. Watch.",
+    "configError": {
+      "title": "App configuration error",
+      "body": "This build is missing its server configuration. Please update the app or contact support."
+    }
   },
   "smoke": {
     "ready": "Bootstrap successful"
@@ -55,19 +59,53 @@
       "invalidCredentials": "Email or password is incorrect.",
       "network": "No connection. Check your network and retry.",
       "oauth": "Google sign-in couldn't finish. Try again.",
-      "anonymousPreview": "Couldn't start the preview. Tap browse again to retry."
-    }
+      "anonymousPreview": "Couldn't start the preview. Tap browse again to retry.",
+      "emailExists": "An account with this email already exists.",
+      "accountNotFound": "No account found with this email.",
+      "incorrectPassword": "Incorrect password.",
+      "googleStartFailed": "Google sign-in could not be started.",
+      "googleNoEmail": "Google sign-in did not return an email address.",
+      "newPasswordRequired": "Please enter a new password.",
+      "notAuthenticated": "You are not signed in.",
+      "notConfigured": "Sign-in is unavailable in this build. Please update the app or contact support.",
+      "samePassword": "Your new password must be different from the current one."
+    },
+    "resetPasswordCheckEmail": "Check your email for the reset link.",
+    "resetPasswordSendLink": "Send reset link",
+    "resetPasswordEmailSubtitle": "Enter your email and we'll send you a link to reset your password.",
+    "resetPasswordRequestFailed": "We couldn't send the reset link. Check your connection and try again.",
+    "resetPasswordLocalFailed": "We couldn't reset the password. Check the email and try again.",
+    "resetPasswordNeutralSent": "If this email has an account, we sent a reset link. Check your inbox.",
+    "passwordHint": "At least 8 characters",
+    "resendEmail": "Resend confirmation email",
+    "resendEmailIn": "Resend in {{seconds}}s",
+    "resendEmailSent": "Confirmation email sent again.",
+    "browseExplain": "Browsing keeps your picks on this phone only. Create an account to sync them across devices.",
+    "changePasswordTitle": "Change password",
+    "changePasswordSubtitle": "Choose a new password for your Flixy account. It applies on every device you sign in on.",
+    "signOutConfirmTitle": "Sign out of Flixy?",
+    "signOutConfirmPreview": "You are browsing as a preview user. Sign up first if you want to keep your watchlist and picks, because they may not be recoverable after signing out.",
+    "signOutConfirmBody": "Your watchlist and picks stay saved to your account. Sign back in any time to pick up where you left off.",
+    "currentPassword": "Current password",
+    "currentPasswordRequired": "Enter your current password.",
+    "passwordChanged": "Password updated.",
+    "changePasswordCta": "Update password"
   },
   "common": {
     "back": "Back",
     "continue": "Continue",
     "done": "Done",
     "getStarted": "Get started",
-    "skip": "Skip",
-    "save": "Save",
     "loading": "Loading…",
     "retry": "Try again",
-    "comingSoon": "Soon"
+    "comingSoon": "Soon",
+    "cancel": "Cancel",
+    "discardTitle": "Discard changes?",
+    "discardBody": "Your unsaved changes will be lost.",
+    "discard": "Discard",
+    "keepEditing": "Keep editing",
+    "dismiss": "Dismiss",
+    "close": "Close"
   },
   "deck": {
     "title": "Discover",
@@ -111,7 +149,12 @@
       "clearFilters": "Clear all deck filters and retry",
       "retryCatalogue": "Retry loading the live catalogue",
       "changeServices": "Open filters to change selected services",
-      "openDeckFilters": "Open deck filters"
+      "openDeckFilters": "Open deck filters",
+      "retryPicks": "Retry loading picks",
+      "openWatchlist": "Open your watchlist",
+      "openTrailers": "Open trailers",
+      "resetFilters": "Reset deck filters and retry",
+      "swipeHint": "Swipe right to save, left to pass, down to mark as seen. Use the actions menu for more."
     },
     "empty": {
       "filteredTitle": "Your filters are too tight.",
@@ -129,7 +172,13 @@
       "defaultHint": "Broaden your filters or check your watchlist.",
       "clearFilters": "Clear filters",
       "filters": "Filters",
-      "reset": "Reset"
+      "reset": "Reset",
+      "serviceHintV2": "We don't have picks for those services in your region yet. Try adding more services.",
+      "unreachableTitle": "Can't load picks right now",
+      "unreachableHint": "We could not load new picks. Check your connection and try again.",
+      "exhaustedHintV2": "You've swiped through every pick we have for now. Revisit your watchlist or watch a few trailers while new titles arrive.",
+      "openWatchlist": "Open watchlist",
+      "tryTrailers": "Watch trailers"
     },
     "limit": {
       "title": "Card limit reached",
@@ -138,6 +187,44 @@
       "resetSoon": "Come back soon for a fresh stack.",
       "thisHour": "This hour",
       "today": "Today",
+      "openWatchlist": "Open watchlist"
+    },
+    "editForYouFilter": "For You mode is active",
+    "toggleBlindDate": "Toggle blind date mode",
+    "openTrailers": "Open trailers",
+    "blindDateHook": "TAP TO REVEAL",
+    "blindDateTitle": "Mystery Pick",
+    "syncingCount_one": "Syncing {{count}} swipe…",
+    "syncingCount_other": "Syncing {{count}} swipes…",
+    "offlineStatus": "Offline · swipes are saved on this device",
+    "openFiltersActive": "Open filters, {{count}} active",
+    "premiumHint": "Premium feature",
+    "loadingSlow": "This is taking longer than usual.",
+    "sessionError": {
+      "title": "Your reel could not start.",
+      "body": "Check your connection, then try opening a fresh discovery session."
+    },
+    "error": {
+      "loadFailed": "We couldn't load your picks. Please try again in a moment.",
+      "offline": "You appear to be offline. Reconnect and try again.",
+      "showDetails": "Details",
+      "hideDetails": "Hide details"
+    },
+    "swipeFailed": "Couldn't save that swipe. Please try again.",
+    "undoPassed": "Passed {{title}}",
+    "undoSeen": "Seen {{title}}",
+    "undoSaved": "Saved {{title}}",
+    "complete": {
+      "timeHM": "{{h}}h {{m}}m",
+      "timeMS": "{{m}}m {{s}}s",
+      "timeS": "{{s}}s",
+      "explorePlans": "Explore Flixy plans",
+      "titleToday": "Today's reel is complete.",
+      "titleDone": "That reel is complete.",
+      "nextIn": "Your next daily reel opens in {{time}}. Unlock unlimited discovery when you're ready.",
+      "nextReady": "Your next daily reel is ready! Start a fresh reel now.",
+      "bodyDone": "Start a fresh reel, revisit your picks, or unlock unlimited discovery.",
+      "startAnother": "Start another reel",
       "openWatchlist": "Open watchlist"
     }
   },
@@ -231,7 +318,20 @@
       "voteMany": "{{count}} votes",
       "noMatches": "No shared picks yet",
       "noMatchesHint": "Try again with a wider context or choose more titles.",
-      "startAgain": "Start again"
+      "startAgain": "Start again",
+      "discardTitle": "Discard this round?",
+      "discardBody": "Everyone's picks so far will be lost. This can't be undone.",
+      "discardKeep": "Keep going",
+      "discardConfirm": "Discard",
+      "titlesCount": "{{count}} titles",
+      "refine": "Refine",
+      "refineActive": "Refine ({{count}})",
+      "pickForMe": "Pick one for me",
+      "pickAgain": "Pick another for me",
+      "tonightsPick": "Tonight's pick",
+      "shareTitle": "Share {{title}}",
+      "smallPool": "Only a few titles fit, so rerolls will repeat. Widen the filters for more variety.",
+      "noPoolRuntimeHint": "Movies without a known runtime are hidden by the length filter. Try \"Any length\" or another service."
     },
     "filter": {
       "all": "All",
@@ -250,7 +350,75 @@
     "servicesLabel": "Services",
     "clearFilters": "Clear",
     "applyFilters": "Apply",
-    "noMatches": "No titles match your filters. Clear them to see your full watchlist."
+    "noMatches": "No titles match your filters. Clear them to see your full watchlist.",
+    "roulettePick": "Roulette pick",
+    "triageShort": "Triage",
+    "removedToast": "Removed from watchlist",
+    "removeFailed": "Couldn't remove that title. Please try again.",
+    "undo": "Undo",
+    "undoFailed": "Couldn't restore that title.",
+    "triage": {
+      "title": "Triage Backlog",
+      "left_one": "{{count}} left",
+      "left_other": "{{count}} left",
+      "legend": {
+        "priority": "Priority",
+        "keep": "Keep",
+        "watched": "Watched",
+        "remove": "Remove"
+      },
+      "overlay": {
+        "priority": "Priority",
+        "keep": "Keep",
+        "watched": "Watched",
+        "removed": "Removed"
+      },
+      "clearTitle": "Backlog Clear!",
+      "clearBody": "All saved items have been triaged. Your watchlist is clean and action-ready.",
+      "backToWatchlist": "Back to Watchlist",
+      "triageLoading": "Loading backlog items…",
+      "removedToast": "Removed from watchlist",
+      "undo": "Undo",
+      "undoFailed": "Couldn't restore that title.",
+      "actionFailed": "Couldn't save that. Please try again.",
+      "progress": "{{done}} of {{total}} sorted",
+      "left": "{{count}} left"
+    },
+    "rouletteEmptyTitle": "Roulette Pool Empty",
+    "rouletteEmptyFiltered": "No unwatched items match your active filters. Try resetting tabs!",
+    "rouletteEmpty": "Add some titles to your watchlist first!",
+    "rouletteSpinning": "Selecting match…",
+    "rouletteWinner": "Watch This Tonight!",
+    "spinning": "Spinning…",
+    "spinAgain": "Spin Again",
+    "triageLoading": "Loading backlog items…",
+    "actionFailed": "Couldn't save that. Please try again.",
+    "watchedToast": "Marked as watched",
+    "unwatchedToast": "Moved back to your saved titles",
+    "topOnToast": "Added to top picks",
+    "topOffToast": "Removed from top picks",
+    "moreToUndo": "{{count}} more can be undone",
+    "showAll": "Show all",
+    "rouletteEmptyWatched": "Roulette picks from titles you have not watched yet. Switch to All to spin.",
+    "rouletteNoMatch": "No unwatched titles match your filters.",
+    "rouletteAllWatched": "You have watched everything you saved. Add more titles to spin.",
+    "sectionUnresolved": "Unavailable",
+    "unresolvedTitle": "Title unavailable",
+    "unresolvedHint": "Still loading, or no longer in the catalogue.",
+    "filterSortActive": "Filter & sort, {{count}} active",
+    "filtersActive_one": "{{count}} filter active",
+    "filtersActive_other": "{{count}} filters active",
+    "typeLabel": "Type",
+    "chipSelected": "{{label}}, selected",
+    "rowLabelSaved": "{{title}}, saved, {{service}}",
+    "rowLabelWatched": "{{title}}, watched, {{service}}",
+    "noPoster": "No poster",
+    "viewDetails": "View details",
+    "emptyCta": "Start swiping",
+    "emptyTopHint": "Swipe up on a film in Discover, or choose \"Mark as top pick\" from a title's menu.",
+    "decisionTogetherPicks": "{{count}} picks each",
+    "sortMine": "My score, high first",
+    "sortMineAsc": "My score, low first"
   },
   "detail": {
     "notFound": "Not found",
@@ -270,20 +438,55 @@
       "rent": "Rent",
       "buy": "Buy",
       "free": "Free"
-    }
+    },
+    "share": "Share this title with Flixy",
+    "seasonCount": "{{count}} season",
+    "seasonCount_plural": "{{count}} seasons",
+    "episodeCount": "{{count}} episode",
+    "episodeCount_plural": "{{count}} episodes",
+    "loadFailed": "Couldn't load this title",
+    "loadFailedHint": "Check your connection and try again.",
+    "notFoundHint": "This title may have been removed or the link is out of date.",
+    "saved": "Saved",
+    "a11y": {
+      "pass": "Pass this title",
+      "save": "Save this title",
+      "unsave": "Saved. Tap to remove from your watchlist",
+      "top": "Mark this title as a top pick",
+      "untop": "Top pick. Tap to remove",
+      "seen": "Mark this title as seen",
+      "unseen": "Seen. Tap to mark as not seen",
+      "openService": "Open {{service}} ({{offer}})"
+    },
+    "feedback": {
+      "passed": "Passed",
+      "saved": "Saved to your watchlist",
+      "top": "Marked as a top pick",
+      "topRemoved": "Removed from top picks",
+      "seen": "Marked as seen",
+      "unseen": "Marked as not seen"
+    },
+    "actionFailed": "Something went wrong. Please try again.",
+    "imdb": "IMDb",
+    "rtScore": "RT Score",
+    "genre": "Genre",
+    "synopsis": "Synopsis",
+    "noSynopsis": "No synopsis available.",
+    "more": "More",
+    "less": "Less",
+    "scoreUnavailable": "not available",
+    "playTrailer": "Play trailer",
+    "trailerPlayError": "The trailer couldn't be played here.",
+    "trailerMissing": "No trailer on file yet.",
+    "searchTrailer": "Search trailer on YouTube",
+    "cast": "Cast",
+    "castEmpty": "Cast details are not available yet.",
+    "regionFallback": "Not available in your region ({{region}}) yet. Showing other regions.",
+    "noAvailability": "No availability for your region yet.",
+    "noLinkHint": "Greyed-out services have no direct link yet.",
+    "openServiceError": "Can't open {{service}} right now."
   },
   "filters": {
-    "title": "Filters",
-    "open": "Filters",
-    "mood": "Mood",
-    "moodAny": "Any",
-    "kind": "Type",
-    "years": "Years",
-    "allYears": "All",
-    "lastYears": "Last 10y",
-    "classics": "Pre-2000",
-    "reset": "Reset",
-    "apply": "Apply",
     "sheetTitle": "What are you in the mood for?",
     "sectionForYou": "For you",
     "forYouLabel": "For You",
@@ -351,6 +554,24 @@
       "emotional": "Emotional",
       "funny": "Funny",
       "surreal": "Surreal"
+    },
+    "sectionHiddenGenres": "Never show genres",
+    "sectionLanguages": "Original language",
+    "sectionHiddenLanguages": "Never show languages",
+    "sectionRuntime": "Runtime",
+    "close": "Close filters",
+    "premiumNote": "Mood, vibes, country and release window are Premium filters.",
+    "premiumCta": "See Premium",
+    "forYouIgnores": "For You ignores your vibes and country. Turn it off to use them.",
+    "sectionMoodHint": "Quick recipes: one tap sets the genre, length and feel.",
+    "sectionVibesHint": "Fine-tune the feel. Pick as many as you like.",
+    "pickOneType": "Pick at least one content type to continue.",
+    "applyWithCount": "Apply filters ({{count}})",
+    "runtimeRanges": {
+      "any": "Any length",
+      "short": "Under 90 min",
+      "feature": "90–150 min",
+      "long": "Over 150 min"
     }
   },
   "trailers": {
@@ -364,7 +585,23 @@
     "addWatchlistA11y": "Add to Watchlist",
     "skipA11y": "Skip this title",
     "shareA11y": "Share this title",
-    "backA11y": "Back to Discover"
+    "backA11y": "Back to Discover",
+    "unavailableTitle": "Trailer Unavailable",
+    "unavailableHint": "This trailer cannot be played. Skip to the next one.",
+    "skip": "Skip",
+    "unmuteA11y": "Unmute trailer",
+    "muteA11y": "Mute trailer",
+    "openDetailsA11y": "Open details for {{title}}",
+    "removeWatchlistA11y": "Remove from Watchlist",
+    "savedToast": "Saved to watchlist",
+    "saveFailedToast": "Couldn't save. Try again.",
+    "undo": "Undo",
+    "emptyTitle": "You're all caught up",
+    "emptyHint": "No new trailers match your filters right now. Swipe through the deck for more picks.",
+    "emptyCta": "Back to the deck",
+    "loadMore": "Look for more",
+    "endHint": "That's every trailer for now. Check back soon or head to the deck.",
+    "limitToast": "You've reached today's trailer picks. Come back later to save more."
   },
   "search": {
     "title": "Search",
@@ -381,7 +618,13 @@
     "hint": "Type at least 2 characters.",
     "empty": "No results.",
     "error": "Search failed. Try again.",
-    "errorHint": "Check your connection, then retry. If live search is unavailable, a smaller offline set may still appear."
+    "errorHint": "Check your connection, then retry.",
+    "showingPrevious": "Showing your previous results",
+    "recent": "Recent searches",
+    "removeRecent": "Remove {{query}} from recent searches",
+    "noResultsTip": "Check the spelling or try a shorter, more general title.",
+    "openDetails": "Open {{title}} details",
+    "openDetailsYear": "Open {{title}} details, {{year}}"
   },
   "profile": {
     "title": "Profile",
@@ -466,7 +709,15 @@
     "contentLanguages": "Content languages",
     "contentLanguagesSub": "Original language for movies & shows",
     "contentLanguagesAny": "Any language",
-    "contentLanguagesBlocked": "{{count}} blocked"
+    "contentLanguagesBlocked": "{{count}} blocked",
+    "setupEyebrow": "TONIGHT PROFILE",
+    "setupCopy": "These choices shape Discover, availability, language, and reminders.",
+    "servicesSub": "Where your picks can play",
+    "genresSub": "What Discover should favor",
+    "flixyPlan": "Flixy plan",
+    "flixyPlanSub": "Discovery access and smarter features",
+    "languageSection": "Language",
+    "setupBadgeA11y": "{{count}} of 4 preferences set"
   },
   "settingsPages": {
     "editProfile": {
@@ -480,7 +731,19 @@
       "handleInvalid": "Use 3–20 lowercase letters, numbers, or underscores.",
       "nameRequired": "Display name can't be empty.",
       "save": "Save profile",
-      "saved": "Profile saved."
+      "saved": "Profile saved.",
+      "handleCheckFailed": "Could not check this handle. Try again.",
+      "saveFailed": "Could not save your profile. Check your connection and try again.",
+      "avatars": {
+        "film": "Film reel avatar",
+        "clapperboard": "Clapperboard avatar",
+        "camera": "Camera avatar",
+        "ticket": "Ticket avatar",
+        "star": "Star avatar",
+        "award": "Award avatar",
+        "tv": "TV avatar",
+        "sparkles": "Sparkles avatar"
+      }
     },
     "account": {
       "title": "Account",
@@ -492,29 +755,46 @@
       "changePassword": "Change password",
       "changePasswordValue": "On device",
       "logOut": "Log out",
-      "signingOut": "Signing out"
+      "signingOut": "Signing out",
+      "providerGoogle": "Google",
+      "providerApple": "Apple"
     },
     "language": {
       "title": "Language",
-      "subtitle": "Controls app copy and catalogue preference."
+      "subtitle": "Controls app copy and catalogue preference.",
+      "loadError": "Couldn't load your language. Check your connection.",
+      "saveError": "Couldn't save your language. Tap a language to try again."
     },
     "region": {
       "title": "Region",
-      "subtitle": "Used for streaming availability and catalogue relevance."
+      "subtitle": "Used for streaming availability and catalogue relevance.",
+      "loadError": "Couldn't load your region. Check your connection.",
+      "saveError": "Couldn't save your region. Tap a region to try again."
     },
     "services": {
       "title": "Streaming services",
       "subtitle": "Keep this current so Discover only recommends titles you can actually play.",
       "save": "Save services",
       "cancel": "Cancel",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "loadError": "Couldn't load your services. Check your connection.",
+      "saveError": "Couldn't save your services. Tap Save to try again.",
+      "minHint": "Pick at least one service to save."
     },
     "genres": {
       "title": "Favourite genres",
       "subtitle": "Pick {{min}}-{{max}}. Discover will still leave room for surprises.",
       "save": "Save genres",
       "cancel": "Cancel",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "showMe": "Show me ({{count}})",
+      "neverShow": "Never show ({{count}})",
+      "tapHint": "Tap a genre to cycle: show, never show, off.",
+      "stateShow": "Show",
+      "stateNever": "Never show",
+      "stateOff": "Off",
+      "needMore": "Pick at least {{min}} genres to save ({{count}} so far).",
+      "saveError": "Couldn't save your genres. Tap Save to try again."
     },
     "notifications": {
       "title": "Notifications",
@@ -523,7 +803,8 @@
       "pushSub": "New availability and watchlist reminders.",
       "email": "Email",
       "emailComingSoon": "Email digests are coming soon.",
-      "frequencyComingSoon": "Custom frequency arrives with email digests."
+      "frequencyComingSoon": "Custom frequency arrives with email digests.",
+      "pushError": "Couldn't save that. Try again."
     },
     "privacy": {
       "title": "Privacy",
@@ -537,7 +818,18 @@
       "deleteValue": "Erase on this device",
       "deleteTitle": "Delete your account?",
       "deleteBody": "This permanently erases your profile, watchlist, swipe history, and saved login on this device. The action cannot be undone.",
-      "deleteConfirm": "Delete"
+      "deleteConfirm": "Delete",
+      "exportValue": "Request",
+      "eraseTitle": "Erase data on this device?",
+      "eraseBody": "This permanently erases your profile, watchlist, swipe history, and saved login on this device. The action cannot be undone.",
+      "eraseConfirm": "Erase",
+      "eraseFailedTitle": "Could not erase data",
+      "eraseFailedBody": "Something went wrong while erasing your data on this device. Please try again.",
+      "exportSoonSub": "Data export is not available in the app yet. Contact support to request a copy.",
+      "erase": "Erase local data",
+      "erasing": "Erasing",
+      "eraseValue": "This device",
+      "eraseSub": "Removes your profile, watchlist, swipe history, and saved login from this device only."
     },
     "help": {
       "title": "Help & support",
@@ -548,7 +840,9 @@
       "catalogue": "Catalogue issues",
       "catalogueSub": "If a title is missing or wrong, send the title name and region to support.",
       "catalogueValue": "Report",
-      "support": "Support"
+      "support": "Support",
+      "emailSupport": "Email support",
+      "mailSubject": "Flixy support"
     },
     "promo": {
       "title": "Promo code",
@@ -581,7 +875,8 @@
       "allowHint": "With no selection, Discover stays open to every language and simply learns from your swipes.",
       "blockHint": "Blocked languages never appear in Discover, For You, or Trailers — even inside recommendations.",
       "save": "Save languages",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "saveError": "Couldn't save your languages. Tap Save to try again."
     }
   },
   "display": {
@@ -597,27 +892,40 @@
     "noGenres": "No genres selected"
   },
   "onboarding": {
-    "welcomeTitle": "Welcome to Flixy",
-    "welcomeSubtitle": "A few quick taps and you're swiping.",
-    "welcomeBody": "Tell us where you watch and what you like — we'll handle the rest.",
-    "regionTitle": "Where do you watch?",
-    "regionSubtitle": "Region and language tune your recommendations.",
     "regionLabel": "Region",
     "languageLabel": "Language",
-    "servicesTitle": "Pick your services",
-    "servicesSubtitle": "We'll only show titles you can stream.",
-    "servicesHint": "Pick at least {{min}}.",
-    "genresTitle": "What do you love?",
-    "genresSubtitle": "Choose 3 to 12 genres.",
-    "genresHint": "{{count}} selected — pick {{min}} to {{max}}.",
     "coldStartTitle": "Quick taste",
-    "coldStartSubtitle": "Swipe a few titles so we learn your style.",
-    "coldStartPlaceholder": "Cold-start swipes ship with the swipe engine. Tap continue for now.",
     "notificationsTitle": "Stay in the loop",
-    "notificationsSubtitle": "Get a heads-up when something on your list lands.",
-    "notificationsBody": "Used only for new-on-your-services and friend activity. You can turn this off any time in Settings.",
-    "notificationsAllow": "Allow notifications",
-    "notificationsSkip": "Maybe later"
+    "notificationsSkip": "Maybe later",
+    "regionHeadline": "Where are you\nwatching from?",
+    "regionHelp": "This helps us show titles available in your region.",
+    "servicesHeadline": "What are you\nsubscribed to?",
+    "servicesHelp": "Pick every service you have access to.",
+    "servicesLoading": "Loading services for your region…",
+    "genresHeadline": "What do you love\nto watch?",
+    "notificationsHelp": "We'll let you know when titles leave your services, or when something new lands that you'll love.",
+    "notificationsEnable": "Enable notifications",
+    "coldStartHelp": "Swipe what feels right. No overthinking.",
+    "coldStartDone": "Taste captured",
+    "coldStartLoading": "Preparing your first swipe round…",
+    "coldStartErrorTitle": "We could not load the taste round",
+    "coldStartErrorBody": "Check your connection and try again.",
+    "coldStartSkip": "Skip for now",
+    "coldStartSkipLabel": "Skip taste round",
+    "comingSoon": "Coming soon",
+    "regionSaveError": "We could not save your choice. Please try again.",
+    "coldStartEmptyBody": "No titles are available for your picks right now. You can skip this step and keep going.",
+    "coldStartHint": "Swipe left to pass, right to save, down if you have seen it.",
+    "servicesNone": "I don't use streaming",
+    "servicesLoadFailed": "We couldn't load services for your region.",
+    "notificationsDenied": "Notifications are off. You can turn them on any time in your phone settings.",
+    "notificationsOpenSettings": "Open settings",
+    "notificationsSaveFailed": "We couldn't save that. Please try again.",
+    "genresHelpOptional": "Pick at least {{min}} genres for better picks, or skip for now.",
+    "introTitle": "How Flixy works",
+    "introSave": "Swipe right on anything you want to watch",
+    "introSkip": "Swipe left to skip what isn't for you",
+    "introList": "Your watchlist builds itself as you go"
   },
   "genres": {
     "drama": "Drama",
@@ -635,7 +943,9 @@
     "family": "Family",
     "adventure": "Adventure",
     "history": "History",
-    "music": "Music"
+    "music": "Music",
+    "war": "War",
+    "western": "Western"
   },
   "pwaInstall": {
     "genericTitle": "Add Flixy to your home screen",
@@ -658,6 +968,107 @@
     "copyLink": "Copy link",
     "copied": "Copied!",
     "watchTrailer": "Watch trailer",
-    "message": "Flixy pick: {{title}}"
+    "message": "Flixy pick: {{title}}",
+    "close": "Close share card",
+    "subject": "Flixy: {{title}}",
+    "preview": "Preview",
+    "failed": "Could not share. Please try again.",
+    "copyFailed": "Could not copy the link."
+  },
+  "units": {
+    "minutesShort": "{{count}}m"
+  },
+  "paywall": {
+    "closeA11y": "Close upgrade plans",
+    "close": "Close",
+    "title": "Keep the reel moving.",
+    "subtitle": "Choose unlimited discovery, or make every recommendation sharper.",
+    "comingSoon": "Coming soon",
+    "plans": {
+      "bronze": {
+        "headline": "Unlimited discovery",
+        "subtext": "Swipe without daily limits.",
+        "benefit1": "Unlimited discovery sessions",
+        "benefit2": "Unlimited Blind Date",
+        "benefit3": "Unlimited Streaming Roulette",
+        "benefit4": "Unlimited Watchlist Triage"
+      },
+      "gold": {
+        "headline": "Sharper picks",
+        "subtext": "Advanced filters, smarter watchlist, better alerts.",
+        "benefit1": "Everything in Bronze",
+        "benefit2": "Advanced filters",
+        "benefit3": "Smart watchlist sorting",
+        "benefit4": "Deep taste profile",
+        "benefit5": "Smart notifications",
+        "badge": "Best value"
+      },
+      "platinum": {
+        "headline": "Watch together",
+        "subtext": "Realtime matching for couples, friends, and groups.",
+        "benefit1": "Everything in Gold",
+        "benefit2": "Realtime watchlist matching",
+        "benefit3": "Shared rooms",
+        "benefit4": "Group swiping sessions",
+        "badge": "Coming later"
+      }
+    }
+  },
+  "legal": {
+    "privacy": {
+      "title": "Privacy Policy",
+      "subtitle": "Plain-language launch summary.",
+      "body": "Flixy uses your account, region, services, genres, watchlist, and swipe history to recommend movies and shows. We do not sell your personal data. Analytics are used to understand product reliability and improve discovery.",
+      "requests": "You can erase the data stored on this device at any time from Settings > Privacy, and delete your account from Settings > Privacy > Delete account. Data export requests go to support@flixy.app."
+    },
+    "terms": {
+      "title": "Terms of Service",
+      "subtitle": "Launch summary for Flixy preview users.",
+      "body": "Flixy helps you discover movies and shows. Catalogue, availability, and trailer data can change, so verify final availability with the streaming provider before watching.",
+      "conduct": "Do not misuse the service, attempt to scrape private data, or interfere with other users. Continued use means you accept these launch terms."
+    }
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "body": "The app hit an unexpected problem. Your data is safe on this device. Try again, or relaunch Flixy if the issue persists.",
+    "detailsA11y": "Show error details",
+    "logDetails": "Log details to console",
+    "devOnly": "Available in dev builds"
+  },
+  "saveNudge": {
+    "title": "Keep your watchlist?",
+    "body": "Create a free account so the titles you save stay with you on your next device.",
+    "tasteProfile": "swipes shaped tonight's taste profile",
+    "saveList": "Save the list you started",
+    "createAccount": "Create free account",
+    "notNow": "Not now"
+  },
+  "notifications": {
+    "softTitle": "Want a nudge about your watchlist?",
+    "softBody": "We'll tell you when something you saved is leaving your services or when a great new pick lands.",
+    "softEnable": "Turn on",
+    "softNotNow": "Not now",
+    "softDeniedTitle": "Notifications are off"
+  },
+  "taste": {
+    "loved": "Loved it",
+    "liked": "Liked it",
+    "disliked": "Not for me",
+    "rate": "Rate",
+    "howWasIt": "How was it?",
+    "howWasTitle": "How was {{title}}?",
+    "gotIt": "Got it",
+    "saveFailed": "Couldn't save your rating. Please try again.",
+    "typeScore": "Type your score",
+    "yourScore": "Your score",
+    "crowdScore": "TMDB {{score}}",
+    "lower": "Lower score",
+    "raise": "Raise score",
+    "saveScore": "Save score",
+    "clearScore": "Remove score",
+    "rateQueue": "Rate your seen titles ({{count}})",
+    "notInterested": "Not interested",
+    "hiddenForever": "Got it. You won't see this again.",
+    "undoHidden": "Hidden {{title}}"
   }
 }

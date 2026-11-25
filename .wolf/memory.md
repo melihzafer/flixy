@@ -719,75 +719,315 @@
 | 22:34 | Edited apps/mobile/src/lib/query.ts | 5→9 lines | ~120 |
 | 22:34 | Edited apps/web/scripts/build.js | 8→13 lines | ~156 |
 | 22:34 | Edited apps/web/scripts/build.js | added 1 condition(s) | ~374 |
+| 17:25 | designqc: captured 6 screenshots (117KB, ~15000 tok) | /, /welcome, /sign-in, /sign-up, /deck, /watchlist, /search, /profile, /settings, /title/1 | ready for eval | ~0 |
+| 17:36 | Browser audit reproduced static web startup/hydration failure; opened web mutation path | apps/mobile/app/_layout.tsx, .wolf/buglog.json | bypass native font gate on web; regression test still pending | ~300 |
+| 18:08 | Added Playwright visual/UX audit and shared responsive/touch-target fixes | apps/mobile/e2e/*, apps/mobile/src/components/Screen.tsx, apps/mobile/app/(app)/(tabs)/watchlist.tsx | full route/viewport screenshots plus adversarial navigation checks ready | ~1800 |
+| 18:16 | OpenWolf designqc rerun after UI fixes | .wolf/designqc-captures | 6 representative auth screenshots (desktop/mobile) evaluated; root capture remains a sirv transport limitation, covered by Playwright | ~0 |
+| 18:28 | Repaired mobile Jest dependency and ran unit suite | apps/mobile/package.json, pnpm-lock.yaml | 24 suites / 149 tests passed | ~0 |
+| 18:44 | designqc: captured 6 screenshots (99KB, ~15000 tok) | /, /welcome, /sign-in, /sign-up, /deck, /watchlist, /search, /profile, /settings, /title/1 | ready for eval | ~0 |
+| 18:53 | designqc: captured 3 screenshots (58KB, ~7500 tok) | /welcome, /sign-in, /sign-up | ready for eval | ~0 |
+| 18:53 | designqc: captured 6 screenshots (99KB, ~15000 tok) | /welcome, /sign-in, /sign-up | ready for eval | ~0 |
+| 14:30 | Read-only design audit of Playwright matrix and OpenWolf captures | desktop canvas gutters, title/search error recovery, onboarding chip hit areas, watchlist filter grouping | 5 findings recorded as bug-237 through bug-241; no product code changed |
 
-## Session: 2026-07-13 22:54
-
-| Time | Action | File(s) | Outcome | ~Tokens |
-|------|--------|---------|---------|--------|
-| 22:56 | Created ../../../tmp/claude-0/-home-user-flixy/40542152-19c1-52f7-b909-8f20535b6e41/scratchpad/probe.mjs | — | ~325 |
-| 23:11 | Created ../../../tmp/claude-0/-home-user-flixy/40542152-19c1-52f7-b909-8f20535b6e41/scratchpad/probe2.mjs | — | ~257 |
-| 23:13 | Edited apps/mobile/metro.config.js | added error handling | ~341 |
-| 23:13 | Edited apps/mobile/src/features/deck/hooks.ts | 1→3 lines | ~68 |
-| 23:15 | Created ../../../tmp/claude-0/-home-user-flixy/40542152-19c1-52f7-b909-8f20535b6e41/scratchpad/probe3.mjs | — | ~163 |
-| 23:45 | Fixed prod web black screen: zustand/middleware ESM import.meta parse error in classic-script Expo export; metro resolveRequest routes zustand to CJS on web + guarded prefs?.excluded_genres?.map in useDeck; verified via local web export + headless Chromium | apps/mobile/metro.config.js, apps/mobile/src/features/deck/hooks.ts | fixed+verified | ~52k |
-
-## Session: 2026-07-13 23:37
+## Session: 2026-11-14 02:01
 
 | Time | Action | File(s) | Outcome | ~Tokens |
 |------|--------|---------|---------|--------|
-| 23:43 | Created apps/mobile/src/lib/languageOptions.ts | — | ~238 |
-| 23:43 | Edited apps/mobile/src/features/deck/FilterSheet.tsx | removed 11 lines | ~10 |
-| 23:43 | Edited apps/mobile/src/features/deck/FilterSheet.tsx | added 1 import(s) | ~46 |
-| 23:43 | Created apps/mobile/app/(app)/settings-languages.tsx | — | ~1830 |
-| 23:44 | Edited apps/mobile/app/(app)/settings.tsx | 12→13 lines | ~48 |
-| 23:44 | Edited apps/mobile/app/(app)/settings.tsx | expanded (+10 lines) | ~304 |
-| 23:44 | Edited apps/mobile/app/(app)/settings.tsx | added optional chaining | ~189 |
-| 23:44 | Edited apps/mobile/app/(app)/settings.tsx | added 1 import(s) | ~41 |
-| 23:46 | Created apps/mobile/src/lib/share.ts | — | ~859 |
-| 23:46 | Edited apps/mobile/src/components/ShareCardModal.tsx | added 2 import(s) | ~607 |
-| 23:46 | Edited apps/mobile/src/components/ShareCardModal.tsx | modified t() | ~616 |
-| 23:47 | Edited apps/mobile/app/(app)/title/[id].tsx | removed 5 lines | ~13 |
-| 23:47 | Edited apps/mobile/app/(app)/title/[id].tsx | 6→7 lines | ~62 |
-| 23:47 | Edited apps/mobile/app/(app)/title/[id].tsx | added 1 import(s) | ~38 |
-| 23:47 | Edited apps/mobile/app/(app)/trailers.tsx | CSS: trailerUrl, trailerUrl | ~146 |
-| 23:47 | Edited apps/mobile/app/(app)/trailers.tsx | 6→7 lines | ~69 |
-| 23:47 | Edited apps/mobile/app/(app)/trailers.tsx | added 1 import(s) | ~38 |
-| 23:48 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | added nullish coalescing | ~821 |
-| 23:48 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | 5→5 lines | ~48 |
-| 23:48 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | modified WatchlistScreen() | ~404 |
-| 23:48 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | modified filter() | ~288 |
-| 23:48 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | inline fix | ~10 |
-| 23:48 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | expanded (+25 lines) | ~384 |
-| 23:49 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | 4→5 lines | ~60 |
-| 23:49 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | expanded (+37 lines) | ~389 |
-| 23:49 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | added optional chaining | ~1839 |
-| 23:49 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | modified FilterSectionLabel() | ~461 |
-| 23:50 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | added 1 condition(s) | ~112 |
-| 23:50 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | 5→9 lines | ~92 |
-| 23:50 | Edited apps/mobile/src/features/deck/hooks.ts | inline fix | ~23 |
-| 23:50 | Edited apps/mobile/src/features/deck/hooks.ts | inline fix | ~11 |
-| 23:51 | Edited packages/shared/src/composer.ts | modified personalizationScore() | ~112 |
-| 23:51 | Edited apps/mobile/app/(app)/trailers.tsx | inline fix | ~17 |
-| 23:51 | Edited apps/mobile/app/(app)/trailers.tsx | expanded (+7 lines) | ~301 |
-| 23:52 | Edited apps/mobile/app/(app)/trailers.tsx | added optional chaining | ~1181 |
-| 23:52 | Edited apps/mobile/app/(app)/trailers.tsx | inline fix | ~22 |
-| 23:52 | Edited apps/mobile/app/(app)/trailers.tsx | modified if() | ~120 |
-| 23:52 | Edited apps/mobile/app/(app)/trailers.tsx | modified if() | ~18 |
-| 23:52 | Edited apps/mobile/app/(app)/trailers.tsx | 14→16 lines | ~151 |
-| 23:53 | Edited apps/mobile/app/(app)/trailers.tsx | expanded (+7 lines) | ~94 |
-| 00:55 | Trailers FYP (infinite personalized feed), watchlist filter/sort sheet + row share, settings content-languages page, share system rework (flixy web deep link + clipboard) | trailers.tsx, watchlist.tsx, settings-languages.tsx, share.ts, ShareCardModal.tsx, deck/hooks.ts, composer.ts | tests+tsc pass | ~60k |
+| 02:04 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/02-watchlist.md | — | ~7230 |
+| 02:04 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/04-lightweight.md | — | ~4902 |
+| 02:05 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/08-backend-ci-tests.md | — | ~3959 |
+| 02:05 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/08-backend-ci-tests.md | inline fix | ~12 |
+| 02:05 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/05-auth-onboarding.md | — | ~4216 |
+| 02:05 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/06-settings-profile-search.md | — | ~4694 |
+| 02:05 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/05-auth-onboarding.md | inline fix | ~20 |
+| 02:05 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/05-auth-onboarding.md | 1→2 lines | ~127 |
+| 02:05 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/05-auth-onboarding.md | inline fix | ~14 |
+| 02:05 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/05-auth-onboarding.md | inline fix | ~14 |
+| 02:05 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/07-i18n-a11y.md | — | ~3465 |
+| 02:05 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/07-i18n-a11y.md | — | ~0 |
+| 02:06 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/03-stability.md | — | ~6909 |
+| 02:07 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/audit/01-deck.md | — | ~7081 |
+| 02:09 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/build-report.js | — | ~1848 |
+| 02:10 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/build-report.js | "- By category: ${Object.e" → "- By category (top 8): ${" | ~41 |
+| 02:10 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/build-report.js | expanded (+9 lines) | ~265 |
+| 02:10 | Full codebase audit: 8 Sonnet/Haiku-medium auditors + 26 verifier agents; 377 findings (1 P0, 19 P1, 257 P2, 100 P3), 5 refuted | docs/audit/2026-11-14-full-audit.md | report written, no code changed | ~60000 |
+| 02:10 | Created C:/Users/melih/.claude/projects/D--Projects-Flixy/memory/feedback_subagent_models.md | — | ~195 |
+| 02:16 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/edit.py | — | ~2807 |
+| 02:16 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/i18n/strings.json | — | ~1769 |
+| 02:17 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/newblock.ts | — | ~2088 |
+| 02:17 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/splice.py | — | ~232 |
+| 02:17 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/wlqueue_tail.ts | — | ~2472 |
+| 02:17 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/splice2.py | — | ~327 |
+| 02:17 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/splice3.py | — | ~958 |
+| 02:17 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/splice4.py | — | ~1007 |
+| 02:23 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/work/de.txt | — | ~4494 |
+| 02:24 | Edited ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/work/applytxt.js | "\n" → "\\n" | ~8 |
+| 02:24 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/work/es.txt | — | ~4516 |
+| 02:25 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/work/fr.txt | — | ~4480 |
+| 02:26 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/work/pt.txt | — | ~4332 |
+| 02:27 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/work/bg.txt | — | ~3462 |
+| 07:05 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/record-fixes.js | — | ~1699 |
+| 07:05 | Fixed 20 verified P0/P1 audit items via Sonnet-medium fix+review workflows, plus follow-ups (search error state, TMDB callers, sign-out queue purge) | ~46 files on fix/audit-p0-p1 | tsc ok, 178/178 tests, biome ok; uncommitted | ~90000 |
 
-## Session: 2026-07-14 00:40
+## Session: 2026-11-14 11:27
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+| 11:30 | Created apps/mobile/src/components/OnboardingProgress.tsx | — | ~342 |
+| 11:31 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/onboardC_edit.py | — | ~1892 |
+| 11:31 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/onboardC_edit1.py | — | ~1010 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | expanded (+10 lines) | ~67 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | 2→3 lines | ~17 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | expanded (+6 lines) | ~137 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | CSS: Ilerleme, totalCount | ~118 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | 3→4 lines | ~29 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | CSS: no-op | ~81 |
+| 11:31 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/onboardB_patch.py | — | ~2648 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | 4→6 lines | ~40 |
+| 11:31 | Created apps/mobile/app/(onboarding)/cold-start.tsx | — | ~4066 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | expanded (+31 lines) | ~721 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | 3→3 lines | ~26 |
+| 11:31 | Edited apps/mobile/app/(app)/watchlist-triage.tsx | expanded (+40 lines) | ~439 |
+| 11:32 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/newhdr_deck.txt | — | ~2135 |
+| 11:32 | Created apps/mobile/src/features/deck/FilterSheet.tsx | — | ~9951 |
+| 11:32 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/newscreens_deck.txt | — | ~1535 |
+| 11:32 | Created apps/mobile/app/(app)/trailers.tsx | — | ~12928 |
+| 11:32 | Created apps/mobile/app/(app)/(tabs)/search.tsx | — | ~5330 |
+| 11:32 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/title_main.tsx | — | ~10915 |
+| 11:33 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/edit_planner2.py | — | ~3783 |
+| 11:33 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/newtail_deck.txt | — | ~1971 |
+| 11:33 | Created apps/mobile/src/features/swipe/haptics.ts | — | ~526 |
+| 11:34 | Created apps/mobile/src/components/UndoSnackbar.tsx | — | ~1591 |
+| 11:34 | Edited apps/mobile/app/(auth)/sign-up.tsx | 2→3 lines | ~18 |
+| 12:05 | Created apps/mobile/src/features/swipe/SwipeCard.tsx | — | ~7027 |
+| 12:07 | Created apps/mobile/app/(app)/(tabs)/watchlist.tsx | — | ~16506 |
+| 12:08 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | modified if() | ~37 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | inline fix | ~21 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | 3→2 lines | ~20 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | "watchlist.applyFilters" → "common.done" | ~14 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | added nullish coalescing | ~24 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | inline fix | ~16 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | inline fix | ~13 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | CSS: count | ~43 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | "rgba(23,8,6,0.68)" → "rgba(23,8,6,0.86)" | ~28 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | 2→5 lines | ~80 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | expanded (+7 lines) | ~89 |
+| 12:09 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | CSS: id, url, width | ~182 |
+| 12:10 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | added optional chaining | ~224 |
+| 12:10 | Edited apps/mobile/app/(app)/(tabs)/watchlist.tsx | added 1 import(s) | ~34 |
+| 12:11 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/en.json | — | ~4620 |
+| 12:12 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/tr.json | — | ~4813 |
+| 12:14 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/de.json | — | ~5371 |
+| 12:14 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/es.json | — | ~5163 |
+| 12:15 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/fr.json | — | ~5272 |
+| 12:16 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/pt-BR.json | — | ~5040 |
+| 12:16 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/bg.json | — | ~5048 |
+| 12:20 | Edited apps/mobile/src/components/SaveNudge.tsx | added 1 import(s) | ~31 |
+| 12:20 | Edited apps/mobile/src/components/SaveNudge.tsx | 2→3 lines | ~14 |
+| 12:20 | Edited apps/mobile/src/components/SaveNudge.tsx | inline fix | ~16 |
+| 12:20 | Edited apps/mobile/src/components/SaveNudge.tsx | 1→4 lines | ~44 |
+| 12:20 | Edited apps/mobile/src/components/SaveNudge.tsx | 2→5 lines | ~70 |
+| 12:20 | Edited apps/mobile/src/components/SaveNudge.tsx | 2→2 lines | ~19 |
+| 12:20 | Edited apps/mobile/src/components/SaveNudge.tsx | 2→2 lines | ~14 |
+| 12:20 | Created apps/mobile/src/lib/__tests__/featureFlags.test.ts | — | ~375 |
+| 12:20 | Created apps/mobile/src/features/subscription/__tests__/provider.test.ts | — | ~151 |
+| 12:20 | Created apps/mobile/src/features/auth/__tests__/useAuthRedirect.test.ts | — | ~377 |
+| 12:20 | Created apps/mobile/src/features/auth/__tests__/useAuthDeepLink.test.ts | — | ~541 |
+| 12:20 | Created apps/mobile/src/features/deck/__tests__/filterStore.test.ts | — | ~618 |
+| 12:20 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/patch_tmdb.py | — | ~1358 |
+| 12:20 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/call_block.txt | — | ~1289 |
+| 12:21 | Edited apps/mobile/app/(onboarding)/genres.tsx | 4→4 lines | ~56 |
+| 12:22 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/tri.py | — | ~724 |
+| 12:23 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/chains2/edit_settings.py | — | ~600 |
+| 12:23 | Created apps/mobile/app/(app)/terms.tsx | — | ~342 |
+| 12:23 | Created apps/mobile/app/(app)/settings-region.tsx | — | ~889 |
+| 12:23 | Created apps/mobile/app/(app)/settings-language.tsx | — | ~1027 |
+| 12:25 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/merge.cjs | — | ~2492 |
+| 12:27 | Fixed 317 P2/P3 audit findings via 2 Sonnet-medium fix+review workflows + hand pass; 63 left as needs-user | ~120 files on fix/audit-p0-p1 | tsc ok, 240/240 jest; uncommitted | ~10.6M subagent |
+| 01:01 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/chains3.js | — | ~2765 |
+| 01:02 | Created apps/mobile/src/components/WebModal.tsx | — | ~831 |
+| 01:03 | Created apps/mobile/src/features/auth/useZodForm.ts | — | ~790 |
+| 01:03 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/patch_localdb.py | — | ~2810 |
+| 01:08 | Created supabase/migrations/0041_top_favorite_cards_drop_user_param.sql | — | ~403 |
+| 01:08 | Created supabase/migrations/0040_anon_discovery_ip_guard.sql | — | ~2621 |
+| 01:11 | Edited apps/mobile/app/(app)/change-password.tsx | 1→2 lines | ~45 |
+
+## Session: 2026-11-15 02:08
 
 | Time | Action | File(s) | Outcome | ~Tokens |
 |------|--------|---------|---------|--------|
 
-## Session: 2026-07-14 05:07
+## Session: 2026-11-15 02:09
 
 | Time | Action | File(s) | Outcome | ~Tokens |
 |------|--------|---------|---------|--------|
 
-## Session: 2026-07-14 09:20
+## Session: 2026-11-15 02:09
 
 | Time | Action | File(s) | Outcome | ~Tokens |
 |------|--------|---------|---------|--------|
+
+## Session: 2026-11-15 02:09
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+| 02:10 | Edited apps/mobile/e2e/playwright.config.ts | 2→3 lines | ~36 |
+
+## Session: 2026-11-15 02:11
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+| 02:15 | Created graphify-out/.graphify_chunk_01.json | — | ~2888 |
+| 02:15 | Created graphify-out/.graphify_labels.json | — | ~706 |
+| 02:23 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/missing.mjs | — | ~308 |
+| 02:23 | Created ../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/missing2.mjs | — | ~344 |
+| 02:25 | Created scripts/i18n-unused.mjs | — | ~1530 |
+| 02:28 | Created apps/mobile/src/i18n/index.ts | — | ~944 |
+| 05:56 | Fixed all 39 open audit items (deps removed, PKCE, NativeWind dropped, exactOptional on) + graphify graph of app/backend | repo-wide, graphify-out/ | tsc ok, 270/270 + 64 + 11 tests, web build ok; uncommitted | ~2.2M subagent |
+
+## Session: 2026-11-18 22:17
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-18 22:20
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:09
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:10
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+| 18:12 | Created .graphifyignore | — | ~26 |
+| 18:13 | Configured serena (onboarding), openwolf scan, graphify (ignore+sql+claude install) | .serena/memories, .graphifyignore, CLAUDE.md, .claude/settings.json | done | ~15k |
+
+## Session: 2026-11-25 18:14
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:16
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+| 18:23 | Created C:/Users/melih/.claude/plans/flixy-better-for-you-foamy-spark-of-ee0fa024-a4f4-4186-a851-de8441c052c9.md | — | ~2167 |
+| 18:25 | Edited C:/Users/melih/.claude/plans/flixy-better-for-you-foamy-spark-of-ee0fa024-a4f4-4186-a851-de8441c052c9.md | modified films() | ~1323 |
+| 18:25 | Edited C:/Users/melih/.claude/plans/flixy-better-for-you-foamy-spark-of-ee0fa024-a4f4-4186-a851-de8441c052c9.md | inline fix | ~94 |
+| 18:26 | Edited C:/Users/melih/.claude/plans/flixy-better-for-you-foamy-spark-of-ee0fa024-a4f4-4186-a851-de8441c052c9.md | expanded (+14 lines) | ~632 |
+| 18:26 | Edited C:/Users/melih/.claude/plans/flixy-better-for-you-foamy-spark-of-ee0fa024-a4f4-4186-a851-de8441c052c9.md | inline fix | ~44 |
+| 18:27 | Created packages/shared/src/__tests__/rating.test.ts | — | ~608 |
+| 18:27 | Created packages/shared/src/rating.ts | — | ~642 |
+| 18:29 | Created ../../Dev/Temp/claude/fc02055dee610355/ee0fa024-a4f4-4186-a851-de8441c052c9/scratchpad/wire.py | — | ~2664 |
+| 18:32 | Created apps/mobile/src/features/taste/ReactionChips.tsx | — | ~977 |
+| 18:32 | Created apps/mobile/src/features/taste/RatingSheet.tsx | — | ~2244 |
+| 18:32 | Created apps/mobile/src/features/taste/TitleOpinion.tsx | — | ~557 |
+| 18:33 | Created apps/mobile/src/features/taste/SeenReactionBar.tsx | — | ~923 |
+| 18:33 | Created ../../Dev/Temp/claude/fc02055dee610355/ee0fa024-a4f4-4186-a851-de8441c052c9/scratchpad/ui.py | — | ~4060 |
+| -- | Taste engine phase 1: reactions + 10-point rating, UI, i18n, migration 0042 | shared, mobile, supabase | tests 361 pass, web build ok | ~60k |
+| 18:41 | Created ../../Dev/Temp/claude/fc02055dee610355/ee0fa024-a4f4-4186-a851-de8441c052c9/scratchpad/signals_test.py | — | ~637 |
+| 18:41 | Created ../../Dev/Temp/claude/fc02055dee610355/ee0fa024-a4f4-4186-a851-de8441c052c9/scratchpad/signals.py | — | ~1838 |
+| 18:41 | Created apps/mobile/src/features/taste/dwell.ts | — | ~281 |
+| 18:41 | Created apps/mobile/src/features/taste/__tests__/dwell.test.ts | — | ~268 |
+| 18:41 | Created ../../Dev/Temp/claude/fc02055dee610355/ee0fa024-a4f4-4186-a851-de8441c052c9/scratchpad/share.py | — | ~646 |
+
+## Session: 2026-11-25 18:45
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:46
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:46
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:46
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:46
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:47
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:47
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:48
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:48
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:48
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:49
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:49
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:50
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:50
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+
+## Session: 2026-11-25 18:50
+
+| Time | Action | File(s) | Outcome | ~Tokens |
+|------|--------|---------|---------|--------|
+| 18:51 | Created ../../Dev/Temp/flixy-verify/server.js | — | ~403 |
+| 18:52 | Created ../../Dev/Temp/flixy-verify/lib.js | — | ~416 |
+| 18:52 | Created ../../Dev/Temp/flixy-verify/step1.js | — | ~357 |
+| 18:52 | Created ../../Dev/Temp/flixy-verify/step2.js | — | ~515 |
+| 18:55 | Created ../../Dev/Temp/flixy-verify/step3.js | — | ~1326 |
+| 18:56 | Created ../../Dev/Temp/flixy-verify/step4.js | — | ~435 |
+| 18:58 | Edited apps/mobile/src/features/entitlements/hooks.ts | added nullish coalescing | ~220 |
+| 19:08 | Created ../../Dev/Temp/flixy-verify/step5.js | — | ~834 |
+| -- | Pushed migrations, redeployed functions, set auth settings, fixed rejected swipes, phase 2 signals | supabase, entitlements, taste | 376 tests pass, web verified | ~120k |
+| 19:16 | Created supabase/migrations/0043_catalogue_pipeline_live.sql | — | ~530 |
+| 19:17 | Created ../../Dev/Temp/flixy-verify/secrets.js | — | ~635 |
+| 19:17 | Created ../../Dev/Temp/flixy-verify/invoke.js | — | ~176 |
+| 19:20 | Created ../../Dev/Temp/flixy-verify/catalog.py | — | ~1525 |
+| 19:20 | Created supabase/migrations/0044_music_genre_and_embed_batch.sql | — | ~146 |
+| 19:26 | Created ../../Dev/Temp/flixy-verify/seed.js | — | ~530 |
+| 19:26 | Created ../../Dev/Temp/flixy-verify/step6.js | — | ~429 |
+| 19:38 | Created apps/mobile/src/features/deck/__tests__/sessionAffinity.test.ts | — | ~376 |
+| 19:38 | Created apps/mobile/src/features/deck/sessionAffinity.ts | — | ~499 |
+| 19:38 | Created ../../Dev/Temp/flixy-verify/ni.py | — | ~2323 |
+| 19:42 | Created ../../Dev/Temp/flixy-verify/step7.js | — | ~705 |
+| -- | Anonymous on, catalogue pipeline live + 1056 titles, all services/genres, Not interested, session rerank | supabase, mobile | 381 tests pass | ~150k |

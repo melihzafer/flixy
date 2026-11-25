@@ -2,30 +2,6 @@
   "version": 1,
   "bugs": [
     {
-      "id": "bug-112",
-      "timestamp": "2026-07-13T23:30:00Z",
-      "error_message": "Prod web (Vercel) is a black screen after commit 418d4a7 (fix(deck): enforce filters and rebalance For You). Console: SyntaxError: Cannot use import.meta outside a module — the whole JS bundle fails to parse, React never mounts, only the dark static shell renders.",
-      "file": "apps/mobile/metro.config.js; apps/mobile/src/features/deck/filterStore.ts; apps/mobile/src/features/deck/hooks.ts",
-      "root_cause": "filterStore.ts newly imported zustand/middleware (persist). On web, Metro resolves zustand via the import exports condition to esm/middleware.mjs, which contains import.meta.env checks in devtools code. Expo static export loads bundles as classic scripts where import.meta is a parse-time SyntaxError, killing the entire bundle. Native was fine (react-native condition -> CJS). Secondary latent crash: persisted user_preferences query cache from before the schema change lacks excluded_genres, and useDeck called prefs?.excluded_genres.map() unguarded.",
-      "fix": "metro.config.js resolveRequest override routes zustand/* to its CJS build (require.resolve) on web only, matching what native already uses. useDeck now optional-chains prefs?.excluded_genres?.map(). Verified by building the web export locally and loading it headlessly: pageerror gone, app renders.",
-      "tags": [
-        "web",
-        "metro",
-        "zustand",
-        "import-meta",
-        "expo-export",
-        "black-screen",
-        "prod",
-        "query-persistence"
-      ],
-      "related_bugs": [
-        "bug-004",
-        "bug-010"
-      ],
-      "occurrences": 1,
-      "last_seen": "2026-07-13T23:30:00Z"
-    },
-    {
       "id": "bug-111",
       "timestamp": "2026-07-06T00:00:00Z",
       "error_message": "Taste signal counted 'down' (Seen) swipes as dislikes, poisoning the genre profile of users who honestly mark watched titles; all directions weighed equally; no time decay; onboarding genre selection unused in For You (pure popularity on cold start); strong repeated passes on a genre barely affected ranking during cold start.",
@@ -3690,107 +3666,911 @@
     },
     {
       "id": "bug-207",
-      "timestamp": "2026-07-13T23:13:40.873Z",
-      "error_message": "Missing error handling in unknown",
-      "file": "apps/mobile/metro.config.js",
-      "root_cause": "Code path had no error handling — exceptions would propagate uncaught",
-      "fix": "Added try/catch block",
+      "timestamp": "2026-08-08T14:14:00.000Z",
+      "error_message": "OpenWolf designqc timed out while capturing Flixy from the Expo web server.",
+      "file": "apps/mobile/e2e/README.md",
+      "root_cause": "The Expo web process accepted the port but did not return an HTTP response during Metro compilation, so the browser capture could not reach a stable page.",
+      "fix": "Used the completed static Expo web export with a dotfile-aware static server for deterministic screenshot capture; live Expo remains an unverified test target.",
+      "tags": [
+        "openwolf",
+        "designqc",
+        "expo",
+        "test-harness",
+        "timeout"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T14:14:00.000Z"
+    },
+    {
+      "id": "bug-208",
+      "timestamp": "2026-08-08T14:34:00.000Z",
+      "error_message": "Static web export renders screens but root remains blank and buttons do not navigate after hydration.",
+      "file": "apps/mobile/app/_layout.tsx; apps/mobile/app/index.tsx",
+      "root_cause": "The web export remains behind the font/splash startup gate and the static server initially hid dotfile font assets; after serving assets correctly, root still stayed in the splash gate and static route controls remained non-interactive.",
+      "fix": "Pending browser reproduction and targeted startup/hydration fix.",
+      "tags": [
+        "web",
+        "hydration",
+        "startup",
+        "splash",
+        "navigation",
+        "p1"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T14:34:00.000Z"
+    },
+    {
+      "id": "bug-209",
+      "timestamp": "2026-08-08T15:02:00.000Z",
+      "error_message": "The web export aborted hydration with Cannot use 'import.meta' outside a module, leaving route controls inert.",
+      "file": "apps/mobile/metro.config.js; apps/mobile/app/_layout.tsx",
+      "root_cause": "Metro selected Zustand's ESM package-export condition for Expo Router's classic web script; the bundle contained import.meta.env and failed before React Native Web could attach events. Web also used the native persisted-query provider unnecessarily.",
+      "fix": "Disabled Metro package-exports resolution for the web-compatible CommonJS entry and used QueryClientProvider on web while retaining persisted queries on native. Re-exported and verified root redirect, auth navigation, password visibility, and recovery screens in Playwright.",
+      "tags": [
+        "web",
+        "hydration",
+        "metro",
+        "zustand",
+        "navigation",
+        "p1"
+      ],
+      "related_bugs": [
+        "bug-208"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T15:02:00.000Z"
+    },
+    {
+      "id": "bug-210",
+      "timestamp": "2026-08-08T15:08:00.000Z",
+      "error_message": "Mobile typecheck failed after the shared web content-width fix because React Native inferred alignSelf as string.",
+      "file": "apps/mobile/src/components/Screen.tsx",
+      "root_cause": "The conditional web style object was widened to a generic string instead of the ViewStyle alignSelf union.",
+      "fix": "Typed the conditional style as ViewStyle | null; rerun typecheck after the E2E audit changes.",
+      "tags": [
+        "typecheck",
+        "typescript",
+        "responsive-layout"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T15:08:00.000Z"
+    },
+    {
+      "id": "bug-211",
+      "timestamp": "2026-08-08T15:12:00.000Z",
+      "error_message": "The root test:e2e script launched Playwright's default discovery and loaded Jest tests from the whole monorepo.",
+      "file": "package.json; apps/mobile/e2e/playwright.config.ts",
+      "root_cause": "The Playwright config lives under apps/mobile/e2e, but the root script did not pass -c, so Playwright ignored the nested config and recursively discovered all test-like files.",
+      "fix": "Scoped the root command to `playwright test -c apps/mobile/e2e/playwright.config.ts`.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "test-harness",
+        "configuration"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T15:12:00.000Z"
+    },
+    {
+      "id": "bug-212",
+      "timestamp": "2026-08-08T15:25:00.000Z",
+      "error_message": "Playwright timed out waiting for its webServer after a chained Expo export plus sirv command.",
+      "file": "apps/mobile/e2e/playwright.config.ts; package.json",
+      "root_cause": "The webServer supervisor was responsible for both a long-running Expo export process with a forced exit warning and the child sirv server, so Playwright never observed a stable endpoint before its timeout.",
+      "fix": "Moved the Expo export into the root test:e2e precommand and left Playwright responsible only for the deterministic static sirv server.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "expo",
+        "sirv",
+        "test-harness",
+        "timeout"
+      ],
+      "related_bugs": [
+        "bug-207"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T15:25:00.000Z"
+    },
+    {
+      "id": "bug-213",
+      "timestamp": "2026-08-08T15:36:00.000Z",
+      "error_message": "Playwright readiness checks to 127.0.0.1 failed even though sirv was listening on ::1.",
+      "file": "apps/mobile/e2e/playwright.config.ts",
+      "root_cause": "The Windows sirv process bound the test port to IPv6 loopback while the config used an IPv4 loopback URL.",
+      "fix": "Use localhost for both webServer readiness and Playwright baseURL so the OS resolves the active loopback listener.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "sirv",
+        "ipv6",
+        "test-harness"
+      ],
+      "related_bugs": [
+        "bug-212"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T15:36:00.000Z"
+    },
+    {
+      "id": "bug-214",
+      "timestamp": "2026-08-08T15:42:00.000Z",
+      "error_message": "Playwright reported No tests found after the export completed.",
+      "file": "apps/mobile/e2e/playwright.config.ts",
+      "root_cause": "The nested config used a repository-root-relative testDir, which Playwright resolved from the config directory and therefore searched a non-existent nested path.",
+      "fix": "Set testDir to `.` because the config and design-ux.spec.ts live together in apps/mobile/e2e.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "test-harness",
+        "path"
+      ],
+      "related_bugs": [
+        "bug-211"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T15:42:00.000Z"
+    },
+    {
+      "id": "bug-215",
+      "timestamp": "2026-08-08T15:49:00.000Z",
+      "error_message": "The visual audit logged Service Worker registration failed because Playwright blocked service workers.",
+      "file": "apps/mobile/e2e/playwright.config.ts; apps/mobile/src/lib/pwa.ts",
+      "root_cause": "The app intentionally registers its PWA worker during startup, but the test context used serviceWorkers=block and converted that expected rejection into a console error.",
+      "fix": "Removed the service-worker block from the audit context; the test now exercises the production startup path.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "service-worker",
+        "test-harness"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T15:49:00.000Z"
+    },
+    {
+      "id": "bug-216",
+      "timestamp": "2026-08-08T15:55:00.000Z",
+      "error_message": "Onboarding cold-start Skip for now rendered as a 71x20px button.",
+      "file": "apps/mobile/app/(onboarding)/cold-start.tsx",
+      "root_cause": "The Pressable relied only on hitSlop, which expands the event region but not the visible layout box or accessibility target measured by the browser.",
+      "fix": "Added a 44px minimum height and horizontal padding to the Pressable while keeping the label visually compact.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "onboarding"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T15:55:00.000Z"
+    },
+    {
+      "id": "bug-217",
+      "timestamp": "2026-08-08T16:04:00.000Z",
+      "error_message": "Deck header controls rendered below 44px: For You 77x30 and three icon actions 36x36.",
+      "file": "apps/mobile/app/(app)/(tabs)/deck.tsx",
+      "root_cause": "Compact visual chips and icon actions used their visual dimensions as their interactive bounds, so the browser accessibility audit measured undersized targets.",
+      "fix": "Raised deck header chips and blind-date/trailers/filter actions to 44px minimum bounds without changing icon scale or visual hierarchy.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "deck"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T16:04:00.000Z"
+    },
+    {
+      "id": "bug-218",
+      "timestamp": "2026-08-08T16:10:00.000Z",
+      "error_message": "Watchlist filter chip All rendered at 39x44px, below the 44px width target.",
+      "file": "apps/mobile/app/(app)/(tabs)/watchlist.tsx",
+      "root_cause": "The filter had a compliant height but its label plus horizontal padding produced less than the minimum width on narrow screens.",
+      "fix": "Added a 44px minimum width to primary and type filter chips.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "watchlist"
+      ],
+      "related_bugs": [
+        "bug-216"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T16:10:00.000Z"
+    },
+    {
+      "id": "bug-219",
+      "timestamp": "2026-08-08T16:18:00.000Z",
+      "error_message": "Search input measured 281x18px and its clear action was 36x36px.",
+      "file": "apps/mobile/app/(app)/(tabs)/search.tsx",
+      "root_cause": "The search bar container had a 48px visual height but the TextInput and conditional clear Pressable did not inherit the interaction target size.",
+      "fix": "Added 44px minimum input height and a 44px clear action while retaining the 48px search-bar shell.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "search"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T16:18:00.000Z"
+    },
+    {
+      "id": "bug-220",
+      "timestamp": "2026-08-08T16:26:00.000Z",
+      "error_message": "Shared settings Back button rendered at 87x42px.",
+      "file": "apps/mobile/src/components/SettingsPage.tsx",
+      "root_cause": "The settings shell used a 40px button and inner row, which became 42px after borders and did not meet the project touch-target contract.",
+      "fix": "Raised both the button and its inner row to a 44px minimum height.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "settings"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T16:26:00.000Z"
+    },
+    {
+      "id": "bug-221",
+      "timestamp": "2026-08-08T16:34:00.000Z",
+      "error_message": "Settings genres mode controls rendered at 38px and genre chips at 36px high.",
+      "file": "apps/mobile/app/(app)/settings-genres.tsx",
+      "root_cause": "This screen used bespoke compact Pressables instead of the shared 44px interaction rhythm.",
+      "fix": "Raised both mode toggles and every genre chip to a 44px minimum height while keeping their compact typography and wrapping layout.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "settings",
+        "genres"
+      ],
+      "related_bugs": [
+        "bug-220"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T16:34:00.000Z"
+    },
+    {
+      "id": "bug-222",
+      "timestamp": "2026-08-08T16:42:00.000Z",
+      "error_message": "Settings notifications Push switch rendered as a 40x20px interaction target.",
+      "file": "apps/mobile/app/(app)/settings-notifications.tsx; apps/mobile/e2e/design-ux.spec.ts",
+      "root_cause": "The native Switch visual control is intentionally compact but had no accessible outer touch shell, and the audit did not inspect role=switch controls.",
+      "fix": "Added a 44px accessible Pressable switch shell with pointer-events disabled on the visual Switch, and included role=switch in the audit selector.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "settings",
+        "notifications"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T16:42:00.000Z"
+    },
+    {
+      "id": "bug-223",
+      "timestamp": "2026-08-08T16:49:00.000Z",
+      "error_message": "The touch-target audit double-counted the decorative native Switch input inside its 44px accessible shell.",
+      "file": "apps/mobile/e2e/design-ux.spec.ts",
+      "root_cause": "React Native Web emits a 40x20 input child alongside the outer role=switch Pressable, even when pointer-events are disabled.",
+      "fix": "Ignore input descendants of role=switch shells while continuing to audit the shell and all standalone inputs.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "test-harness",
+        "touch-target"
+      ],
+      "related_bugs": [
+        "bug-222"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T16:49:00.000Z"
+    },
+    {
+      "id": "bug-224",
+      "timestamp": "2026-08-08T16:56:00.000Z",
+      "error_message": "Paywall Close upgrade plans rendered as a 38x20px button.",
+      "file": "apps/mobile/app/(app)/paywall.tsx",
+      "root_cause": "The action relied on hitSlop only and had no layout-sized touch target.",
+      "fix": "Added a 44x44 minimum Close action shell while keeping the text aligned to the header edge.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "paywall"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T16:56:00.000Z"
+    },
+    {
+      "id": "bug-225",
+      "timestamp": "2026-08-08T17:03:00.000Z",
+      "error_message": "Trailers visual audit logged repeated TMDB 429 errors while resolving fallback catalogue details.",
+      "file": "apps/mobile/e2e/design-ux.spec.ts",
+      "root_cause": "The exhaustive browser matrix exercised live TMDB requests concurrently and hit the service rate limit, making console-error assertions nondeterministic.",
+      "fix": "Stubbed TMDB API responses to an empty successful result for visual and UX checks; network failure remains covered by the separate adversarial recovery test.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "tmdb",
+        "rate-limit",
+        "test-harness"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T17:03:00.000Z"
+    },
+    {
+      "id": "bug-226",
+      "timestamp": "2026-08-08T17:10:00.000Z",
+      "error_message": "Trailers error Retry action rendered at 102x40px; its Back control also used 40x40px.",
+      "file": "apps/mobile/app/(app)/trailers.tsx",
+      "root_cause": "Both recovery/navigation actions used compact visual dimensions and hitSlop without a compliant layout-sized target.",
+      "fix": "Raised retry and floating back controls to a minimum 44px interaction box while preserving their visual styling.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "trailers",
+        "recovery"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T17:10:00.000Z"
+    },
+    {
+      "id": "bug-227",
+      "timestamp": "2026-08-08T17:18:00.000Z",
+      "error_message": "Watchlist triage Back action rendered at 57x22px.",
+      "file": "apps/mobile/app/(app)/watchlist-triage.tsx",
+      "root_cause": "The header navigation Pressable used hitSlop but no visible 44px interaction shell; its retry action also used compact padding.",
+      "fix": "Added 44px minimum shells to triage Back and Retry actions.",
+      "tags": [
+        "ux",
+        "accessibility",
+        "touch-target",
+        "watchlist",
+        "triage"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T17:18:00.000Z"
+    },
+    {
+      "id": "bug-228",
+      "timestamp": "2026-08-08T17:26:00.000Z",
+      "error_message": "Desktop cold-start onboarding overflowed because its card width used the full 1440px window.",
+      "file": "apps/mobile/app/(onboarding)/cold-start.tsx",
+      "root_cause": "The card width was calculated as window width minus 32px, bypassing the shared Screen desktop content cap.",
+      "fix": "Capped the card width at 688px, the usable width inside the 720px desktop content shell, while retaining the mobile calculation.",
+      "tags": [
+        "ux",
+        "responsive",
+        "desktop",
+        "onboarding",
+        "overflow"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T17:26:00.000Z"
+    },
+    {
+      "id": "bug-229",
+      "timestamp": "2026-08-08T17:35:00.000Z",
+      "error_message": "Adversarial Playwright test waited 5 minutes for an exact Show locator that did not match the accessible Show password label.",
+      "file": "apps/mobile/e2e/design-ux.spec.ts; apps/mobile/src/components/Input.tsx",
+      "root_cause": "The test asserted a visual label fragment rather than the component's accessibility label, so the locator never resolved.",
+      "fix": "Use anchored prefix locators for Show password and Hide password, matching the app's accessible contract.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "test-harness",
+        "accessibility"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T17:35:00.000Z"
+    },
+    {
+      "id": "bug-230",
+      "timestamp": "2026-08-08T17:44:00.000Z",
+      "error_message": "The accessible password toggle was visible but React Native Web did not expose its composed name through getByRole.",
+      "file": "apps/mobile/e2e/design-ux.spec.ts; apps/mobile/src/components/Input.tsx",
+      "root_cause": "The Pressable/Text composition exposes a stable aria-label attribute but an inconsistent computed role/name across Chromium accessibility queries.",
+      "fix": "Use the semantic aria-label prefix for the Show/Hide toggle locator, preserving an accessibility-backed assertion without relying on a browser-specific computed name.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "accessibility",
+        "test-harness"
+      ],
+      "related_bugs": [
+        "bug-229"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T17:44:00.000Z"
+    },
+    {
+      "id": "bug-231",
+      "timestamp": "2026-08-08T17:52:00.000Z",
+      "error_message": "Adversarial test looked for Sign up free on welcome, where the CTA does not exist.",
+      "file": "apps/mobile/e2e/design-ux.spec.ts; apps/mobile/app/(auth)/sign-in.tsx",
+      "root_cause": "The flow model placed the sign-up CTA on the landing screen instead of the sign-in screen, where Flixy actually exposes it.",
+      "fix": "Click Sign up free from the validated sign-in screen before asserting the sign-up route.",
+      "tags": [
+        "e2e",
+        "playwright",
+        "test-harness",
+        "navigation"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T17:52:00.000Z"
+    },
+    {
+      "id": "bug-232",
+      "timestamp": "2026-08-08T18:06:00.000Z",
+      "error_message": "OpenWolf root design capture timed out and sirv returned a premature root transport response.",
+      "file": "apps/mobile/dist/index.html; .wolf/designqc-captures",
+      "root_cause": "The static root response advertises a one-byte larger content length than the generated file and closes the transport early under sirv, while Playwright navigation still completes and validates the hydrated redirect.",
+      "fix": "Recorded the root as a server-capture limitation, validated root through the passing Playwright matrix, and reran OpenWolf on stable welcome/sign-in/sign-up routes after launching a supervised static server.",
+      "tags": [
+        "openwolf",
+        "designqc",
+        "static-export",
+        "sirv",
+        "root",
+        "test-harness"
+      ],
+      "related_bugs": [
+        "bug-207",
+        "bug-213"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T18:06:00.000Z"
+    },
+    {
+      "id": "bug-233",
+      "timestamp": "2026-08-08T18:13:00.000Z",
+      "error_message": "OpenWolf core-route capture timed out while its supervised static server process had already exited.",
+      "file": ".wolf/designqc-captures; apps/mobile/e2e/playwright.config.ts",
+      "root_cause": "A background PowerShell job used during manual OpenWolf setup did not persist its sirv child after the shell returned, so the designqc browser waited on unavailable routes.",
+      "fix": "Started sirv in a long-lived tool process and reran OpenWolf successfully for welcome, sign-in, and sign-up on desktop and mobile (6 screenshots).",
+      "tags": [
+        "openwolf",
+        "designqc",
+        "server-lifecycle",
+        "test-harness",
+        "timeout"
+      ],
+      "related_bugs": [
+        "bug-207",
+        "bug-232"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T18:13:00.000Z"
+    },
+    {
+      "id": "bug-234",
+      "timestamp": "2026-08-08T18:22:00.000Z",
+      "error_message": "Targeted Biome check failed on formatting only after the final E2E changes.",
+      "file": "package.json; apps/mobile/e2e/design-ux.spec.ts; apps/mobile/app/(app)/paywall.tsx",
+      "root_cause": "The formatter had not yet normalized the newly edited selector chain, inline style object, and package JSON array layout.",
+      "fix": "Ran Biome format on the three reported files and reran the targeted check successfully.",
+      "tags": [
+        "lint",
+        "format",
+        "test-harness"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T18:22:00.000Z"
+    },
+    {
+      "id": "bug-235",
+      "timestamp": "2026-08-08T18:26:00.000Z",
+      "error_message": "The existing mobile Jest command failed because its declared ts-jest preset was not installed in apps/mobile.",
+      "file": "apps/mobile/package.json; apps/mobile/jest.config.js",
+      "root_cause": "jest.config.js selected the ts-jest preset, but the mobile package devDependencies omitted ts-jest even though the lockfile already contained compatible package metadata.",
+      "fix": "Added ts-jest ^29.2.5 to the mobile devDependencies; 24 suites and 149 tests now pass.",
+      "tags": [
+        "test",
+        "jest",
+        "ts-jest",
+        "test-harness"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T18:26:00.000Z"
+    },
+    {
+      "id": "bug-236",
+      "timestamp": "2026-08-08T18:31:00.000Z",
+      "error_message": "Repository-wide pnpm lint found seven formatting-only violations across pre-existing dirty files and the CRLF root layout file.",
+      "file": "apps/mobile/app/_layout.tsx; apps/mobile/expo-env.d.ts; apps/mobile/app/(app)/title/[id].tsx; apps/mobile/src/features/deck/queueFilter.ts; apps/mobile/src/lib/query.ts; apps/web/scripts/build.js; apps/mobile/src/features/swipe/__tests__/queue.test.ts",
+      "root_cause": "The worktree already contains unrelated formatting drift and CRLF files; applying the formatter globally would rewrite user-owned changes outside this audit.",
+      "fix": "Kept the scope-safe targeted check green for all audit-touched files, and left unrelated dirty files unchanged for the owner to format deliberately.",
+      "tags": [
+        "lint",
+        "format",
+        "worktree",
+        "scope"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-08T18:31:00.000Z"
+    },
+    {
+      "id": "bug-237",
+      "timestamp": "2026-08-09T14:28:40.000Z",
+      "error_message": "Desktop tab and discovery screens render in a 720px dark column surrounded by large white gutters.",
+      "file": "apps/mobile/app/+html.tsx; apps/mobile/src/components/Screen.tsx; apps/mobile/app/(app)/(tabs)/deck.tsx; apps/mobile/app/(app)/(tabs)/watchlist.tsx; apps/mobile/app/(app)/(tabs)/search.tsx; apps/mobile/app/(app)/(tabs)/profile.tsx",
+      "root_cause": "The web content is intentionally capped at 720px, but the document body/canvas does not set the cinematic background color outside that content column.",
+      "fix": "Not applied during the read-only audit. Set the web document/page canvas to colors.bg, or provide an intentional desktop shell around the capped content column.",
+      "tags": [
+        "design",
+        "desktop",
+        "web",
+        "background",
+        "visual-qc"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-09T14:28:40.000Z"
+    },
+    {
+      "id": "bug-238",
+      "timestamp": "2026-08-09T14:28:40.000Z",
+      "error_message": "The title-detail network/error state shows only a centered retry action and provides no in-app back or Discover recovery path.",
+      "file": "apps/mobile/app/(app)/title/[id].tsx",
+      "root_cause": "The error branch renders a standalone Screen with retry, while the detail route does not expose the tab navigation or a route-level back control in that branch.",
+      "fix": "Not applied during the read-only audit. Add a visible Back/Discover action to the error state and keep the retry action available.",
+      "tags": [
+        "design",
+        "ux",
+        "error-state",
+        "navigation",
+        "recovery"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-09T14:28:40.000Z"
+    },
+    {
+      "id": "bug-239",
+      "timestamp": "2026-08-09T14:28:40.000Z",
+      "error_message": "Onboarding genre chips are declared at a 34px minimum height, below the project’s 44px touch-target rule.",
+      "file": "apps/mobile/app/(onboarding)/genres.tsx",
+      "root_cause": "The interactive genre Pressables use compact visual-chip sizing without a separate 44px hit area or minHeight.",
+      "fix": "Not applied during the read-only audit. Raise the hit area to at least 44px while preserving compact chip visuals through padding/layout if desired.",
+      "tags": [
+        "design",
+        "ux",
+        "accessibility",
+        "touch-target",
+        "onboarding"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-09T14:28:40.000Z"
+    },
+    {
+      "id": "bug-240",
+      "timestamp": "2026-08-09T14:28:40.000Z",
+      "error_message": "Watchlist exposes two unlabeled filter rows with duplicate All chips, making the status-vs-content-type distinction ambiguous.",
+      "file": "apps/mobile/app/(app)/(tabs)/watchlist.tsx",
+      "root_cause": "The filter controls are visually separated only by row placement; no compact labels or grouping affordance identifies the two dimensions.",
+      "fix": "Not applied during the read-only audit. Add Status/Type labels, accessible group names, or clearer segmented-control treatment.",
+      "tags": [
+        "design",
+        "ux",
+        "information-architecture",
+        "watchlist",
+        "filters"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-08-09T14:28:40.000Z"
+    },
+    {
+      "id": "bug-241",
+      "timestamp": "2026-08-09T14:30:00.000Z",
+      "error_message": "Several state-specific interactive controls remain below the 44px touch-target rule: search retry is 40px and title trailer actions are 40px/42px.",
+      "file": "apps/mobile/app/(app)/(tabs)/search.tsx; apps/mobile/app/(app)/title/[id].tsx",
+      "root_cause": "Normal-state matrix checks do not visit the search failure and trailer variants, so their compact error/action sizing escaped the visual touch-target audit.",
+      "fix": "Not applied during the read-only audit. Raise these controls to at least 44px or provide an equivalent enlarged hit area.",
+      "tags": [
+        "design",
+        "ux",
+        "accessibility",
+        "touch-target",
+        "error-state"
+      ],
+      "related_bugs": [
+        "bug-238",
+        "bug-239"
+      ],
+      "occurrences": 1,
+      "last_seen": "2026-08-09T14:30:00.000Z"
+    },
+    {
+      "id": "bug-242",
+      "timestamp": "2026-11-14T00:10:17.873Z",
+      "error_message": "Incorrect value in code",
+      "file": "../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/build-report.js",
+      "root_cause": "Had `- By category: ${Object.entries(catCounts).sort((",
+      "fix": "Changed to `- By category (top 8): ${Object.entries(catCounts",
       "tags": [
         "auto-detected",
-        "error-handling",
+        "wrong-value",
         "js"
       ],
       "related_bugs": [],
       "occurrences": 1,
-      "last_seen": "2026-07-13T23:13:40.873Z"
+      "last_seen": "2026-11-14T00:10:17.873Z"
     },
     {
-      "id": "bug-209",
-      "timestamp": "2026-07-13T23:44:32.367Z",
-      "error_message": "Null/undefined access in ",
-      "file": "apps/mobile/app/(app)/settings.tsx",
-      "root_cause": "Property access on potentially null/undefined value",
-      "fix": "Added null safety (optional chaining or null check)",
-      "tags": [
-        "auto-detected",
-        "null-safety",
-        "tsx"
-      ],
-      "related_bugs": [],
-      "occurrences": 1,
-      "last_seen": "2026-07-13T23:44:32.367Z"
-    },
-    {
-      "id": "bug-210",
-      "timestamp": "2026-07-13T23:46:37.742Z",
-      "error_message": "CSS fix: url",
-      "file": "apps/mobile/src/components/ShareCardModal.tsx",
-      "root_cause": "url: shareUrl ?? undefined, → shareUrl ?? '',",
-      "fix": "Changed url: shareUrl ?? undefined, → shareUrl ?? '',",
-      "tags": [
-        "auto-detected",
-        "style-fix",
-        "tsx"
-      ],
-      "related_bugs": [],
-      "occurrences": 1,
-      "last_seen": "2026-07-13T23:46:37.742Z"
-    },
-    {
-      "id": "bug-211",
-      "timestamp": "2026-07-13T23:46:53.922Z",
-      "error_message": "Significant refactor of ",
-      "file": "apps/mobile/src/components/ShareCardModal.tsx",
-      "root_cause": "4 lines replaced/restructured",
-      "fix": "Rewrote 38→51 lines (4 removed)",
-      "tags": [
-        "auto-detected",
-        "refactor",
-        "tsx"
-      ],
-      "related_bugs": [],
-      "occurrences": 1,
-      "last_seen": "2026-07-13T23:46:53.922Z"
-    },
-    {
-      "id": "bug-212",
-      "timestamp": "2026-07-13T23:47:33.057Z",
-      "error_message": "CSS fix: url, titleId",
-      "file": "apps/mobile/app/(app)/trailers.tsx",
-      "root_cause": "url: url || null, titleId: title.id → links.webUrl,; titleId: title.id, hasImage: !!display.posterUrl → title.id,",
-      "fix": "Changed url: url || null, titleId: title.id → links.webUrl,; titleId: title.id, hasImage: !!display.posterUrl → title.id,",
-      "tags": [
-        "auto-detected",
-        "style-fix",
-        "tsx"
-      ],
-      "related_bugs": [],
-      "occurrences": 1,
-      "last_seen": "2026-07-13T23:47:33.057Z"
-    },
-    {
-      "id": "bug-213",
-      "timestamp": "2026-07-13T23:47:37.546Z",
+      "id": "bug-243",
+      "timestamp": "2026-11-14T00:24:02.422Z",
       "error_message": "Incorrect value in code",
+      "file": "../../Dev/Temp/claude/fc02055dee610355/f1420b21-670a-4576-b536-462fa693acea/scratchpad/work/applytxt.js",
+      "root_cause": "Had '\\n'",
+      "fix": "Changed to '\\\\n'",
+      "tags": [
+        "auto-detected",
+        "wrong-value",
+        "js"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T00:24:02.422Z"
+    },
+    {
+      "id": "bug-244",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "Reset password shows success but never changes password (Supabase mode)",
+      "file": "apps/mobile/src/features/auth/hooks.ts",
+      "root_cause": "useResetPassword only called resetPasswordForEmail and ignored input.password",
+      "fix": "updateUser({password}) with a real/recovery session, else email_sent + check-email copy",
+      "tags": [
+        "auth",
+        "password",
+        "supabase",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-245",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "Deck Undo dead after one use / can undo wrong card",
+      "file": "apps/mobile/app/(app)/(tabs)/deck.tsx",
+      "root_cause": "lastEventRef nulled after undo and not cleared on failed record",
+      "fix": "canUndo state; clear on failure and mode switch",
+      "tags": [
+        "deck",
+        "undo",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-246",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "Background taste/exclusions refetch error replaces deck with Connection failed",
+      "file": "apps/mobile/src/features/deck/hooks.ts",
+      "root_cause": "isError ORed query errors even when cached data existed",
+      "fix": "Count errors only when data not ready (deck + trailers)",
+      "tags": [
+        "deck",
+        "tanstack-query",
+        "error-state",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-247",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "Filter changes burn free daily discovery sessions; blind date never starts",
+      "file": "apps/mobile/app/(app)/(tabs)/deck.tsx",
+      "root_cause": "Session keyed on filterKey without mode",
+      "fix": "Key session by mode with per-mode cache and request-id stale guards",
+      "tags": [
+        "deck",
+        "quota",
+        "session",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-248",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "Trailers feed loads forever when exclusions query errors",
       "file": "apps/mobile/app/(app)/trailers.tsx",
-      "root_cause": "Had '../../src/lib/tmdb'",
-      "fix": "Changed to '../../src/lib/share'",
+      "root_cause": "enabled gate waited on exclusionsReady forever",
+      "fix": "Error/timeout fallback with historyAttempt-restarted timer",
+      "tags": [
+        "trailers",
+        "loading",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-249",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "localDb hydrate race overwrites swipe history",
+      "file": "apps/mobile/src/lib/localDb.ts",
+      "root_cause": "No in-flight lock; partial read left dbHydrated false then persist overwrote",
+      "fix": "Single-flight hydrate, per-key reads, guarded persist, size cap",
+      "tags": [
+        "localDb",
+        "race",
+        "data-loss",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-250",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "Watchlist queue loses ops / poison op blocks / removed title returns / ops replay across users",
+      "file": "apps/mobile/src/features/watchlist/queue.ts",
+      "root_cause": "enqueue vs hydrate race, no dead-letter, no purge on sign-out",
+      "fix": "Mutex merge, dead-letter permanent errors, ordering, purgeUserQueues on sign-out/account switch",
+      "tags": [
+        "queue",
+        "race",
+        "auth",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-251",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "TMDB unbounded Promise.all causes 429 and caches failures as success",
+      "file": "apps/mobile/src/lib/tmdb.ts",
+      "root_cause": "No concurrency limit/backoff; errors swallowed into empty results",
+      "fix": "Pool + Retry-After backoff; rethrow; UI error states",
+      "tags": [
+        "tmdb",
+        "rate-limit",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-252",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "Watchlist remove has no undo; triage hides card on failed write",
+      "file": "apps/mobile/app/(app)/watchlist-triage.tsx",
+      "root_cause": "Direct mutate with swallowed errors",
+      "fix": "Undo snackbar via useRestoreToWatchlist; keep card on failure",
+      "tags": [
+        "watchlist",
+        "undo",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-253",
+      "timestamp": "2026-11-14T05:05:05.620Z",
+      "error_message": "Raw i18n keys / English shown in Turkish (promo, onboarding, triage, privacy)",
+      "file": "apps/mobile/src/i18n/locales/tr.json",
+      "root_cause": "Hardcoded strings and missing keys",
+      "fix": "t() everywhere, keys merged, tr filled",
+      "tags": [
+        "i18n",
+        "audit-2026-11-14"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T05:05:05.620Z"
+    },
+    {
+      "id": "bug-254",
+      "timestamp": "2026-11-14T09:31:34.647Z",
+      "error_message": "CSS fix: 54",
+      "file": "apps/mobile/app/(app)/watchlist-triage.tsx",
+      "root_cause": "54: 0.58), 540) → 0.58), MAX_CARD_WIDTH, height - reservedHeight),",
+      "fix": "Changed 54: 0.58), 540) → 0.58), MAX_CARD_WIDTH, height - reservedHeight),",
+      "tags": [
+        "auto-detected",
+        "style-fix",
+        "tsx"
+      ],
+      "related_bugs": [],
+      "occurrences": 4,
+      "last_seen": "2026-11-14T09:31:49.927Z"
+    },
+    {
+      "id": "bug-255",
+      "timestamp": "2026-11-14T09:31:36.202Z",
+      "error_message": "Type error",
+      "file": "apps/mobile/app/(app)/watchlist-triage.tsx",
+      "root_cause": "Missing or incorrect type annotation",
+      "fix": "Added type assertion/annotation | Also: {/* Gesture olmayan alternatif: ayni 4 aksiyon buton olarak ; {remaining.length > 0 && (",
+      "tags": [
+        "auto-detected",
+        "type-fix",
+        "tsx"
+      ],
+      "related_bugs": [],
+      "occurrences": 2,
+      "last_seen": "2026-11-14T09:31:52.911Z"
+    },
+    {
+      "id": "bug-256",
+      "timestamp": "2026-11-14T09:31:36.932Z",
+      "error_message": "Wrong condition in logic",
+      "file": "apps/mobile/app/(app)/watchlist-triage.tsx",
+      "root_cause": "Condition was: if (!activeEntry)",
+      "fix": "Changed to: if (!activeEntry || busyRef.current)",
+      "tags": [
+        "auto-detected",
+        "logic-fix",
+        "tsx"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T09:31:36.932Z"
+    },
+    {
+      "id": "bug-257",
+      "timestamp": "2026-11-14T10:09:47.975Z",
+      "error_message": "Incorrect value in code",
+      "file": "apps/mobile/app/(app)/(tabs)/watchlist.tsx",
+      "root_cause": "Had 'watchlist.applyFilters'",
+      "fix": "Changed to 'common.done'",
       "tags": [
         "auto-detected",
         "wrong-value",
         "tsx"
       ],
       "related_bugs": [],
-      "occurrences": 1,
-      "last_seen": "2026-07-13T23:47:37.546Z"
+      "occurrences": 4,
+      "last_seen": "2026-11-14T10:10:01.984Z"
     },
     {
-      "id": "bug-214",
-      "timestamp": "2026-07-13T23:48:10.485Z",
+      "id": "bug-258",
+      "timestamp": "2026-11-14T10:09:49.016Z",
       "error_message": "Null/undefined access in ",
       "file": "apps/mobile/app/(app)/(tabs)/watchlist.tsx",
       "root_cause": "Property access on potentially null/undefined value",
-      "fix": "Added null safety (optional chaining or null check) | Also: {/* Filter & sort sheet */}; visible={filterSheetOpen}",
+      "fix": "Added null safety (optional chaining or null check) | Also: // Servis chip'leri: katalogdan ad, kullanicinin bolgesine g; // Secili (aktif) bir servis bolge disi olsa bile gorunur ka",
       "tags": [
         "auto-detected",
         "null-safety",
@@ -3798,27 +4578,27 @@
       ],
       "related_bugs": [],
       "occurrences": 2,
-      "last_seen": "2026-07-13T23:49:39.190Z"
+      "last_seen": "2026-11-14T10:10:01.164Z"
     },
     {
-      "id": "bug-215",
-      "timestamp": "2026-07-13T23:48:44.348Z",
-      "error_message": "Significant refactor of ",
+      "id": "bug-259",
+      "timestamp": "2026-11-14T10:09:53.980Z",
+      "error_message": "CSS fix: uri",
       "file": "apps/mobile/app/(app)/(tabs)/watchlist.tsx",
-      "root_cause": "5 lines replaced/restructured",
-      "fix": "Rewrote 6→28 lines (5 removed)",
+      "root_cause": "uri: rouletteCandidate.posterUrl → posterUrlForWidth(rouletteCandidate.posterUrl, 342)",
+      "fix": "Changed uri: rouletteCandidate.posterUrl → posterUrlForWidth(rouletteCandidate.posterUrl, 342)",
       "tags": [
         "auto-detected",
-        "refactor",
+        "style-fix",
         "tsx"
       ],
       "related_bugs": [],
-      "occurrences": 1,
-      "last_seen": "2026-07-13T23:48:44.348Z"
+      "occurrences": 2,
+      "last_seen": "2026-11-14T10:09:55.059Z"
     },
     {
-      "id": "bug-216",
-      "timestamp": "2026-07-13T23:49:16.592Z",
+      "id": "bug-260",
+      "timestamp": "2026-11-14T10:09:58.387Z",
       "error_message": "Type error",
       "file": "apps/mobile/app/(app)/(tabs)/watchlist.tsx",
       "root_cause": "Missing or incorrect type annotation",
@@ -3830,15 +4610,47 @@
       ],
       "related_bugs": [],
       "occurrences": 1,
-      "last_seen": "2026-07-13T23:49:16.592Z"
+      "last_seen": "2026-11-14T10:09:58.387Z"
     },
     {
-      "id": "bug-217",
-      "timestamp": "2026-07-13T23:50:02.408Z",
-      "error_message": "CSS fix: action",
-      "file": "apps/mobile/app/(app)/(tabs)/watchlist.tsx",
-      "root_cause": "action: 'mark_watched' | 'mark_top' | 'remove' | 'pass') => { → 'mark_watched' | 'mark_top' | 'remove' | 'share' | 'pass') => {",
-      "fix": "Changed action: 'mark_watched' | 'mark_top' | 'remove' | 'pass') => { → 'mark_watched' | 'mark_top' | 'remove' | 'share' | 'pass') => {",
+      "id": "bug-261",
+      "timestamp": "2026-11-14T10:20:14.013Z",
+      "error_message": "Incorrect value in code",
+      "file": "apps/mobile/src/components/SaveNudge.tsx",
+      "root_cause": "Had 'react-native'",
+      "fix": "Changed to 'react-i18next'",
+      "tags": [
+        "auto-detected",
+        "wrong-value",
+        "tsx"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T10:20:14.013Z"
+    },
+    {
+      "id": "bug-262",
+      "timestamp": "2026-11-14T10:20:14.656Z",
+      "error_message": "Wrong reference: return should be const",
+      "file": "apps/mobile/src/components/SaveNudge.tsx",
+      "root_cause": "Used \"return\" instead of \"const\"",
+      "fix": "Changed return → const",
+      "tags": [
+        "auto-detected",
+        "wrong-reference",
+        "tsx"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T10:20:14.656Z"
+    },
+    {
+      "id": "bug-263",
+      "timestamp": "2026-11-14T10:21:48.179Z",
+      "error_message": "CSS fix: Atla, selected_genres",
+      "file": "apps/mobile/app/(onboarding)/genres.tsx",
+      "root_cause": "Atla: tur secmeden varsayilanlarla devam et (zorunlu 3 tur kapisi yok). → 3 tur kapisi yok; selected_genres: [] → Array.from(selected).slice(0, ONBOARDING.MAX_GENRES)",
+      "fix": "Changed Atla: tur secmeden varsayilanlarla devam et (zorunlu 3 tur kapisi yok). → 3 tur kapisi yok; selected_genres: [] → Array.from(selected).slice(0, ONBOARDING.MAX_GENRES)",
       "tags": [
         "auto-detected",
         "style-fix",
@@ -3846,55 +4658,135 @@
       ],
       "related_bugs": [],
       "occurrences": 1,
-      "last_seen": "2026-07-13T23:50:02.408Z"
+      "last_seen": "2026-11-14T10:21:48.179Z"
     },
     {
-      "id": "bug-218",
-      "timestamp": "2026-07-13T23:51:50.633Z",
-      "error_message": "Wrong reference: useQuery should be useInfiniteQuery",
-      "file": "apps/mobile/app/(app)/trailers.tsx",
-      "root_cause": "Used \"useQuery\" instead of \"useInfiniteQuery\"",
-      "fix": "Changed useQuery → useInfiniteQuery",
+      "id": "bug-264",
+      "timestamp": "2026-11-14T10:27:25.808Z",
+      "error_message": "Audit P2/P3 batch: 317 UX/stability/i18n findings (deck, watchlist, title, onboarding, settings, data layer, CI)",
+      "file": "apps/mobile (many)",
+      "root_cause": "See docs/audit/2026-11-14-full-audit.md per-ID rows",
+      "fix": "Fix+review workflow with disjoint file ownership; i18n keys merged centrally; key parity test added",
+      "tags": [
+        "audit-2026-11-14",
+        "p2",
+        "p3",
+        "i18n",
+        "ux"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-14T10:27:25.808Z"
+    },
+    {
+      "id": "bug-265",
+      "timestamp": "2026-11-14T23:11:23.021Z",
+      "error_message": "Missing guard clause",
+      "file": "apps/mobile/app/(app)/change-password.tsx",
+      "root_cause": "No early return/throw for edge case: e?.name === 'AuthError' && e.code === 'incorrectPassword'",
+      "fix": "Added guard clause: if (e?.name === 'AuthError' && e.code === 'i)",
       "tags": [
         "auto-detected",
-        "wrong-reference",
+        "guard-clause",
         "tsx"
       ],
       "related_bugs": [],
-      "occurrences": 2,
-      "last_seen": "2026-07-13T23:52:49.730Z"
+      "occurrences": 1,
+      "last_seen": "2026-11-14T23:11:23.021Z"
     },
     {
-      "id": "bug-219",
-      "timestamp": "2026-07-13T23:52:21.710Z",
+      "id": "bug-266",
+      "timestamp": "2026-11-15T03:56:20.279Z",
+      "error_message": "Audit open items: unused deps, auth PKCE/re-auth, localDb mutex, per-provider TMDB, CI/infra, NativeWind removal, exactOptionalPropertyTypes",
+      "file": "repo-wide",
+      "root_cause": "See docs/audit report open-items pass",
+      "fix": "Third fix+review workflow + hand wiring (account-delete purge, persist-error telemetry, ShareCardModal WebModal)",
+      "tags": [
+        "audit-2026-11-14",
+        "open-items"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-15T03:56:20.279Z"
+    },
+    {
+      "id": "bug-267",
+      "timestamp": "2026-11-25T16:25:43.096Z",
+      "error_message": "Significant refactor of ",
+      "file": "C:/Users/melih/.claude/plans/flixy-better-for-you-foamy-spark-of-ee0fa024-a4f4-4186-a851-de8441c052c9.md",
+      "root_cause": "12 lines replaced/restructured",
+      "fix": "Rewrote 13→46 lines (12 removed)",
+      "tags": [
+        "auto-detected",
+        "refactor",
+        "md"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-25T16:25:43.096Z"
+    },
+    {
+      "id": "bug-268",
+      "timestamp": "2026-11-25T16:26:54.034Z",
+      "error_message": "Wrong reference: persistence should be rating",
+      "file": "C:/Users/melih/.claude/plans/flixy-better-for-you-foamy-spark-of-ee0fa024-a4f4-4186-a851-de8441c052c9.md",
+      "root_cause": "Used \"persistence\" instead of \"rating\"",
+      "fix": "Changed persistence → rating",
+      "tags": [
+        "auto-detected",
+        "wrong-reference",
+        "md"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-25T16:26:54.034Z"
+    },
+    {
+      "id": "bug-269",
+      "timestamp": "2026-11-25",
+      "error_message": "Seen movies the user disliked still boosted similar recommendations",
+      "file": "packages/shared/src/taste.ts",
+      "root_cause": "Seen (down swipe) weighed +3 with no way to record sentiment",
+      "fix": "Unrated Seen weighs 0.5; reaction/rating override it, negatively when disliked",
+      "tags": [
+        "recommendation",
+        "taste"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-25"
+    },
+    {
+      "id": "bug-270",
+      "timestamp": "2026-11-25T16:58:30.779Z",
       "error_message": "Null/undefined access in ",
-      "file": "apps/mobile/app/(app)/trailers.tsx",
+      "file": "apps/mobile/src/features/entitlements/hooks.ts",
       "root_cause": "Property access on potentially null/undefined value",
       "fix": "Added null safety (optional chaining or null check)",
       "tags": [
         "auto-detected",
         "null-safety",
-        "tsx"
+        "ts"
       ],
       "related_bugs": [],
       "occurrences": 1,
-      "last_seen": "2026-07-13T23:52:21.710Z"
+      "last_seen": "2026-11-25T16:58:30.779Z"
     },
     {
-      "id": "bug-220",
-      "timestamp": "2026-07-13T23:52:42.434Z",
-      "error_message": "Wrong condition in logic",
-      "file": "apps/mobile/app/(app)/trailers.tsx",
-      "root_cause": "Condition was: if (!isLoading && titles.length > 0 && titles.length -)",
-      "fix": "Changed to: if (pagedData && titles.length - activeIndex <= 5)",
+      "id": "bug-271",
+      "timestamp": "2026-11-25",
+      "error_message": "409 / 23503 swipes_discovery_session_fkey: every deck swipe rejected after a cold open",
+      "file": "apps/mobile/src/features/entitlements/hooks.ts",
+      "root_cause": "Deck requested a discovery session before auth loaded; a local random session id was created without offline=true and sent as swipes.session_id",
+      "fix": "Wait for supabase.auth.getSession(); mark local sessions offline",
       "tags": [
-        "auto-detected",
-        "logic-fix",
-        "tsx"
+        "swipe",
+        "auth",
+        "race"
       ],
       "related_bugs": [],
       "occurrences": 1,
-      "last_seen": "2026-07-13T23:52:42.434Z"
+      "last_seen": "2026-11-25"
     }
   ]
 }

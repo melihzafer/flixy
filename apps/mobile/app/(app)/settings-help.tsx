@@ -1,7 +1,10 @@
 import { useTranslation } from 'react-i18next';
+import { Linking } from 'react-native';
 
 import { SettingsRow } from '../../src/components/ListRow';
 import { SettingsPage } from '../../src/components/SettingsPage';
+
+const SUPPORT_EMAIL = 'support@flixy.app';
 
 export default function SettingsHelp() {
   const { t } = useTranslation();
@@ -20,7 +23,6 @@ export default function SettingsHelp() {
       />
       <SettingsRow
         label={t('settingsPages.help.catalogue', 'Catalogue issues')}
-        value={t('settingsPages.help.catalogueValue', 'Report')}
         subtitle={t(
           'settingsPages.help.catalogueSub',
           'If a title is missing or wrong, send the title name and region to support.',
@@ -28,8 +30,13 @@ export default function SettingsHelp() {
       />
       <SettingsRow
         label={t('settingsPages.help.support', 'Support')}
-        value="support@flixy.app"
+        value={SUPPORT_EMAIL}
         valueNumberOfLines={1}
+        accessibilityLabel={t('settingsPages.help.emailSupport', 'Email support')}
+        onPress={() => {
+          const subject = encodeURIComponent(t('settingsPages.help.mailSubject', 'Flixy support'));
+          Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${subject}`).catch(() => undefined);
+        }}
       />
     </SettingsPage>
   );

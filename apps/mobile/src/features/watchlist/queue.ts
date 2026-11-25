@@ -6,6 +6,12 @@ import { create } from 'zustand';
 import type { LocalWatchlistItem } from '../../lib/localDb';
 import { logger } from '../../lib/logger';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import {
+  WATCHLIST_SELECT,
+  WatchlistLocalIdSchema,
+  WatchlistRowSchema,
+  throwIfSupabaseError,
+} from './supabaseShared';
 
 /**
  * Watchlist mutations are local-first. A failed remote mutation is retained
@@ -16,33 +22,11 @@ import { isSupabaseConfigured, supabase } from '../../lib/supabase';
  */
 
 export const WATCHLIST_QUEUE_STORAGE_KEY = 'flixy.watchlist_queue.v1';
-const WATCHLIST_SELECT = 'id,user_id,title_id,priority,position,added_at,watched_at,removed_at';
-const MAX_BACKOFF_MS = 30_000;
+const LocalIdSchema = WatchlistLocalIdSchema;
 
-const LocalIdSchema = z.string().min(1);
+const WatchlistInputSchema = WatchlistRowSchema.omit({ id: true });
 
-const WatchlistInputSchema = z.object({
-  user_id: LocalIdSchema,
-  title_id: LocalIdSchema,
-  priority: z.enum(['top', 'normal']),
-  position: z.number().int(),
-  added_at: z.string(),
-  watched_at: z.string().nullable(),
-  removed_at: z.string().nullable(),
-});
-
-const WatchlistUpdatesSchema = z
-  .object({
-    id: LocalIdSchema,
-    user_id: LocalIdSchema,
-    title_id: LocalIdSchema,
-    priority: z.enum(['top', 'normal']),
-    position: z.number().int(),
-    added_at: z.string(),
-    watched_at: z.string().nullable(),
-    removed_at: z.string().nullable(),
-  })
-  .partial();
+const WatchlistUpdatesSchema = WatchlistRowSchema.partial();
 
 const QueueOperationSchema = z.discriminatedUnion('type', [
   z.object({
@@ -149,16 +133,6 @@ function dedupeOperations(operations: WatchlistQueueOperation[]): WatchlistQueue
   return result;
 }
 
-function throwIfSupabaseError(error: unknown): asserts error is null {
-  if (!error) return;
-  if (error instanceof Error) throw error;
-  if (typeof error === 'object' && error !== null && 'message' in error) {
-    const message = (error as { message?: unknown }).message;
-    if (typeof message === 'string') throw new Error(message);
-  }
-  throw new Error(String(error));
-}
-
 /** Apply one validated operation to Supabase. The returned row is used by the
  * store to preserve the existing online upsert return shape. */
 export async function syncWatchlistOperation(operation: WatchlistQueueOperation): Promise<unknown> {
@@ -201,21 +175,103 @@ type WatchlistQueueState = {
   enqueue: (operation: WatchlistQueueOperationInput) => Promise<void>;
   hydrate: () => Promise<void>;
   flush: () => Promise<void>;
+  /** Drop every queued op (e.g. on sign-out so user A's ops never replay as user B). */
+  purge: () => Promise<void>;
 };
 
-export const useWatchlistQueue = create<WatchlistQueueState>((set, get) => ({
-  pending: [],
-  inFlight: false,
-  lastError: null,
+// All reads/writes of the persisted queue run through this tail so an enqueue,
+// a hydrate and the flush's head removal can never interleave and overwrite
+// each other (STAB-07).
+let mutexTail: Promise<void> = Promise.resolve();
+function runExclusive<T>(task: () => Promise<T>): Promise<T> {
+  const run = mutexTail.then(task, task);
+  mutexTail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
-  hydrate: async () => {
+let hydrated = false;
+/** Consecutive server-side rejections per operation (memory only). */
+const rejectionCounts = new Map<string, number>();
+
+export const WATCHLIST_DEAD_LETTER_STORAGE_KEY = 'flixy.watchlist_queue.dead.v1';
+const DEAD_LETTER_MAX = 50;
+
+/** Postgres codes that will never succeed on retry (see swipe queue). */
+const PERMANENT_SYNC_ERROR_CODES = new Set([
+  '23502', // not_null_violation
+  '23503', // foreign_key_violation
+  '23514', // check_violation
+  '22P02', // invalid_text_representation
+  '42501', // insufficient_privilege (RLS)
+  '42703', // undefined_column
+]);
+/** A server that keeps answering with a coded error gets this many tries. */
+const MAX_SERVER_REJECTIONS = 5;
+/** Hard ceiling for one remote call so a stalled socket cannot hold the queue. */
+export const WATCHLIST_SYNC_TIMEOUT_MS = 20_000;
+
+function errorCode(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : null;
+}
+
+export function isPermanentWatchlistSyncError(error: unknown): boolean {
+  const code = errorCode(error);
+  return code !== null && PERMANENT_SYNC_ERROR_CODES.has(code);
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('watchlist sync timed out')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function writeDeadLetter(operation: WatchlistQueueOperation, reason: string) {
+  try {
+    const raw = await AsyncStorage.getItem(WATCHLIST_DEAD_LETTER_STORAGE_KEY);
+    let list: unknown[] = [];
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = [];
+      }
+    }
+    list.push({ operation, reason, at: new Date().toISOString() });
+    await AsyncStorage.setItem(
+      WATCHLIST_DEAD_LETTER_STORAGE_KEY,
+      JSON.stringify(list.slice(-DEAD_LETTER_MAX)),
+    );
+  } catch (error) {
+    logger.warn('watchlist.queue dead-letter write failed', {
+      message: errorMessage(error),
+    });
+  }
+}
+
+export const useWatchlistQueue = create<WatchlistQueueState>((set, get) => {
+  /** Read storage into state. Caller must hold the mutex. */
+  const readStorage = async (): Promise<void> => {
     try {
-      // Wait for a prior write before reading, otherwise a reconnect can read
-      // an older snapshot while an enqueue/removal is still being persisted.
-      await storageWriteTail;
       const raw = await AsyncStorage.getItem(WATCHLIST_QUEUE_STORAGE_KEY);
       if (!raw) {
         set({ pending: [] });
+        hydrated = true;
         return;
       }
 
@@ -225,6 +281,7 @@ export const useWatchlistQueue = create<WatchlistQueueState>((set, get) => ({
       } catch (error) {
         set({ pending: [] });
         await persist([]);
+        hydrated = true;
         logger.warn('watchlist.queue hydrate quarantined malformed payload', {
           message: errorMessage(error),
         });
@@ -234,6 +291,7 @@ export const useWatchlistQueue = create<WatchlistQueueState>((set, get) => ({
       if (!Array.isArray(value)) {
         set({ pending: [] });
         await persist([]);
+        hydrated = true;
         logger.warn('watchlist.queue hydrate quarantined non-array payload', {
           message: 'persisted queue payload must be an array',
         });
@@ -256,57 +314,117 @@ export const useWatchlistQueue = create<WatchlistQueueState>((set, get) => ({
         });
       }
       set({ pending: deduped });
+      hydrated = true;
     } catch (error) {
-      logger.warn('watchlist.queue hydrate failed', { message: errorMessage(error) });
+      logger.warn('watchlist.queue hydrate failed', {
+        message: errorMessage(error),
+      });
     }
-  },
+  };
 
-  enqueue: async (input) => {
-    const operation = createWatchlistQueueOperation(input);
-    await get().hydrate();
-    if (get().pending.some((item) => item.operationId === operation.operationId)) return;
+  /** Like readStorage, but ops enqueued while storage was unreadable (never
+   * persisted) are merged in and written once the read finally succeeds. */
+  const loadFromStorage = async (): Promise<void> => {
+    const unsaved = hydrated ? [] : get().pending;
+    await readStorage();
+    if (!hydrated || unsaved.length === 0) return;
+    const merged = dedupeOperations([...get().pending, ...unsaved]);
+    await persist(merged);
+    set({ pending: merged });
+  };
 
-    const next = [...get().pending, operation];
-    await persist(next);
-    set({ pending: next, lastError: null });
-  },
+  const ensureLoaded = async (): Promise<void> => {
+    if (!hydrated) await loadFromStorage();
+  };
 
-  flush: async () => {
-    if (!isSupabaseConfigured) return;
-    if (get().inFlight) return;
+  /** Remove one op by id (never by position) and persist. Holds the mutex. */
+  const removeOperation = (operationId: string) =>
+    runExclusive(async () => {
+      const next = get().pending.filter((op) => op.operationId !== operationId);
+      await persist(next);
+      set({ pending: next });
+    });
 
-    await get().hydrate();
-    if (get().pending.length === 0) return;
+  return {
+    pending: [],
+    inFlight: false,
+    lastError: null,
 
-    set({ inFlight: true, lastError: null });
-    let backoff = 1000;
-    try {
-      while (get().pending.length > 0) {
-        const head = get().pending[0];
-        if (!head) break;
+    // Explicit re-read (boot / tests). enqueue and flush only hydrate once.
+    hydrate: () => runExclusive(loadFromStorage),
 
-        try {
-          await syncWatchlistOperation(head);
-          const next = get().pending.slice(1);
-          await persist(next);
-          set({ pending: next });
-          backoff = 1000;
-        } catch (error) {
-          const message = errorMessage(error);
-          set({ lastError: message });
-          logger.warn('watchlist.queue flush failed; will retry', { message });
-          // Keep the head in storage. The next boot/reconnect/read retries it
-          // in FIFO order, with bounded backoff matching the swipe queue.
-          await new Promise((resolve) => setTimeout(resolve, backoff));
-          backoff = Math.min(MAX_BACKOFF_MS, backoff * 2);
-          break;
+    enqueue: async (input) => {
+      const operation = createWatchlistQueueOperation(input);
+      await runExclusive(async () => {
+        await ensureLoaded();
+        if (get().pending.some((item) => item.operationId === operation.operationId)) return;
+        const next = [...get().pending, operation];
+        // If the stored queue could not be read, never overwrite it with a
+        // partial list: keep the op in memory and merge it on the next load.
+        if (hydrated) await persist(next);
+        set({ pending: next, lastError: null });
+      });
+    },
+
+    purge: () =>
+      runExclusive(async () => {
+        rejectionCounts.clear();
+        await persist([]);
+        set({ pending: [], lastError: null });
+        hydrated = true;
+      }),
+
+    flush: async () => {
+      if (!isSupabaseConfigured) return;
+      if (get().inFlight) return;
+      // Claim the flag before any await so two callers cannot both drain.
+      set({ inFlight: true, lastError: null });
+      try {
+        await runExclusive(ensureLoaded);
+
+        while (get().pending.length > 0) {
+          const head = get().pending[0];
+          if (!head) break;
+
+          try {
+            await withTimeout(syncWatchlistOperation(head), WATCHLIST_SYNC_TIMEOUT_MS);
+            rejectionCounts.delete(head.operationId);
+            await removeOperation(head.operationId);
+          } catch (error) {
+            const message = errorMessage(error);
+            const code = errorCode(error);
+            // A coded error means the server answered and refused the op.
+            const rejections = code ? (rejectionCounts.get(head.operationId) ?? 0) + 1 : 0;
+            const poison =
+              isPermanentWatchlistSyncError(error) || rejections >= MAX_SERVER_REJECTIONS;
+            if (poison) {
+              // Dead-letter instead of blocking every later op forever.
+              logger.warn('watchlist.queue dropping poison operation', {
+                message,
+                code,
+              });
+              rejectionCounts.delete(head.operationId);
+              await writeDeadLetter(head, `${code ?? 'unknown'}: ${message}`);
+              await removeOperation(head.operationId);
+              continue;
+            }
+            if (code) rejectionCounts.set(head.operationId, rejections);
+            set({ lastError: message });
+            logger.warn('watchlist.queue flush failed; will retry', {
+              message,
+            });
+            // Keep the head in storage; the next boot/reconnect/read retries
+            // it in FIFO order. No sleep here: callers await flush() on every
+            // read/mutation and must not pay a fixed delay for a down network.
+            break;
+          }
         }
+      } finally {
+        set({ inFlight: false });
       }
-    } finally {
-      set({ inFlight: false });
-    }
-  },
-}));
+    },
+  };
+});
 
 /** Plain functions for app bootstrap/reconnect code that is outside React. */
 export const watchlistQueue = {
@@ -314,4 +432,7 @@ export const watchlistQueue = {
     useWatchlistQueue.getState().enqueue(operation),
   hydrate: () => useWatchlistQueue.getState().hydrate(),
   flush: () => useWatchlistQueue.getState().flush(),
+  purge: () => useWatchlistQueue.getState().purge(),
+  /** Number of ops still waiting for the server (ordering guard for the store). */
+  pendingCount: () => useWatchlistQueue.getState().pending.length,
 };

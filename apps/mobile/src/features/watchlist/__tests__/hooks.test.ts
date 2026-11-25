@@ -1,8 +1,11 @@
+jest.mock('../../notifications/usePostSaveNotificationPrompt', () => ({
+  usePostSaveNotificationPrompt: jest.fn(),
+}));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
   default: {
-    getItem: jest.fn(),
-    setItem: jest.fn(),
+    getItem: jest.fn(() => Promise.resolve(null)),
+    setItem: jest.fn(() => Promise.resolve()),
   },
 }));
 
@@ -77,9 +80,7 @@ describe('watchlist schemas', () => {
     await expect(watchlistStore.getWatchlist(row.user_id)).resolves.toEqual([row]);
 
     expect(fromMock).toHaveBeenCalledWith('watchlist_items');
-    expect(selectMock).toHaveBeenCalledWith(
-      'id,user_id,title_id,priority,position,added_at,watched_at,removed_at',
-    );
+    expect(selectMock).toHaveBeenCalledWith('*');
     expect(eqMock).toHaveBeenCalledWith('user_id', row.user_id);
     expect(isMock).toHaveBeenCalledWith('removed_at', null);
   });
@@ -103,6 +104,27 @@ describe('watchlist schemas', () => {
     await expect(watchlistStore.upsertWatchlistItem(input)).resolves.toEqual(row);
 
     expect(upsertMock).toHaveBeenCalledWith(input, { onConflict: 'user_id,title_id' });
+  });
+
+  it('keeps the remote write when the local db write fails (STAB-04)', async () => {
+    const spy = jest
+      .spyOn(localDb, 'upsertWatchlistItem')
+      .mockRejectedValueOnce(new Error('quota'));
+    const singleMock = jest.fn(async () => ({ data: row, error: null }));
+    const selectMock = jest.fn(() => ({ single: singleMock }));
+    fromMock.mockReturnValue({ upsert: jest.fn(() => ({ select: selectMock })) });
+    const input = {
+      user_id: row.user_id,
+      title_id: row.title_id,
+      priority: row.priority,
+      position: row.position,
+      added_at: row.added_at,
+      watched_at: row.watched_at,
+      removed_at: row.removed_at,
+    };
+
+    await expect(watchlistStore.upsertWatchlistItem(input)).resolves.toEqual(row);
+    spy.mockRestore();
   });
 
   it('keeps an offline upsert locally and queues it for replay', async () => {

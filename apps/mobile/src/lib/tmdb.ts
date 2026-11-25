@@ -1,6 +1,7 @@
 import type { Title, TitleAvailability } from '@flixy/shared';
 import { TitleSchema } from '@flixy/shared';
 import Constants from 'expo-constants';
+import { useSyncExternalStore } from 'react';
 
 // Extra config from app.config.ts
 const extra = (Constants.expoConfig?.extra ?? {}) as {
@@ -10,6 +11,27 @@ const extra = (Constants.expoConfig?.extra ?? {}) as {
 
 const TMDB_API_KEY = extra.tmdbApiKey || '';
 const TMDB_READ_ACCESS_TOKEN = extra.tmdbReadAccessToken || '';
+
+// 429 retry / concurrency tuning (STAB-20).
+export const TMDB_MAX_429_RETRIES = 3;
+export const TMDB_DETAIL_CONCURRENCY = 5;
+/** Max per-service discover queries per kind (keeps the TMDB request pool small). */
+const MAX_DISCOVER_SERVICE_QUERIES = 6;
+const TMDB_RETRY_BASE_MS = 500;
+const TMDB_RETRY_MAX_MS = 8_000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Retry-After (saniye veya HTTP tarihi) -> ms; yoksa null. */
+function parseRetryAfterMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
+}
 
 const BASE_URL = 'https://api.themoviedb.org/3';
 export const TMDB_REQUEST_TIMEOUT_MS = 12_000;
@@ -27,17 +49,43 @@ const TMDB_LANGUAGE_MAP: Record<string, string> = {
 };
 
 let tmdbLanguage = 'en-US';
+const languageListeners = new Set<() => void>();
 
 /** Returns the current TMDB language tag (e.g. "tr-TR"). */
 export function getTmdbLanguage(): string {
   return tmdbLanguage;
 }
 
+function subscribeTmdbLanguage(listener: () => void): () => void {
+  languageListeners.add(listener);
+  return () => {
+    languageListeners.delete(listener);
+  };
+}
+
+/**
+ * STAB-37: reactive TMDB language. Hooks that put the language in a query key
+ * must use this so they re-render (and refetch) when the app language changes.
+ */
+export function useTmdbLanguage(): string {
+  return useSyncExternalStore(subscribeTmdbLanguage, getTmdbLanguage, getTmdbLanguage);
+}
+
+/** Per-call options: abort signal from React Query and an explicit language. */
+export type TmdbCallOptions = {
+  signal?: AbortSignal;
+  /** TMDB language tag (e.g. "tr-TR"); defaults to the current global value. */
+  language?: string;
+};
+
 /** Sets the TMDB content language from an app locale code (e.g. "tr"). */
 export function setTmdbLanguage(appLocale: string | null | undefined): void {
   if (!appLocale) return;
   const base = appLocale.split('-')[0] ?? appLocale;
-  tmdbLanguage = TMDB_LANGUAGE_MAP[appLocale] ?? TMDB_LANGUAGE_MAP[base] ?? 'en-US';
+  const next = TMDB_LANGUAGE_MAP[appLocale] ?? TMDB_LANGUAGE_MAP[base] ?? 'en-US';
+  if (next === tmdbLanguage) return;
+  tmdbLanguage = next;
+  for (const listener of Array.from(languageListeners)) listener();
 }
 
 // Minimal TMDB response shapes. The final Title output is validated by
@@ -97,6 +145,9 @@ export const TMDB_MOVIE_GENRES: Record<number, string> = {
   14: 'fantasy',
   36: 'history',
   27: 'horror',
+  10402: 'music',
+  10752: 'war',
+  37: 'western',
   9648: 'mystery',
   10749: 'romance',
   878: 'sci_fi',
@@ -113,6 +164,8 @@ export const TMDB_TV_GENRES: Record<number, string> = {
   10751: 'family',
   10765: 'sci_fi', // Sci-Fi & Fantasy
   9648: 'mystery',
+  10768: 'war', // War & Politics
+  37: 'western',
 };
 
 export const FLIXY_TO_TMDB_MOVIE_GENRE: Record<string, number> = {
@@ -131,6 +184,9 @@ export const FLIXY_TO_TMDB_MOVIE_GENRE: Record<string, number> = {
   romance: 10749,
   sci_fi: 878,
   thriller: 53,
+  music: 10402,
+  war: 10752,
+  western: 37,
 };
 
 export const FLIXY_TO_TMDB_TV_GENRE: Record<string, number> = {
@@ -145,29 +201,36 @@ export const FLIXY_TO_TMDB_TV_GENRE: Record<string, number> = {
   fantasy: 10765,
   sci_fi: 10765,
   mystery: 9648,
+  war: 10768,
+  western: 37,
 };
 
-// Provider mappings
-export const FLIXY_TO_TMDB_PROVIDER: Record<string, number> = {
-  netflix: 8,
-  prime_video: 9,
-  disney_plus: 337,
-  hbo_max: 1899,
-  apple_tv: 350,
-  hulu: 15,
-  mubi: 11,
+// Provider mappings. One service can have several TMDB ids: they differ by
+// region (Prime Video) or by subscription tier (Paramount+, Peacock).
+export const FLIXY_TO_TMDB_PROVIDER: Record<string, number[]> = {
+  netflix: [8, 1796],
+  prime_video: [9, 119, 2100],
+  disney_plus: [337],
+  hbo_max: [1899, 384],
+  apple_tv: [350],
+  hulu: [15],
+  mubi: [11],
+  paramount: [531, 2303, 2616],
+  peacock: [386, 387],
+  exxen: [1791],
+  movistar: [2241, 149],
+  canal_plus: [381],
+  globoplay: [307],
 };
 
 export const TMDB_TO_FLIXY_PROVIDER: Record<number, string> = {
-  8: 'netflix',
-  9: 'prime_video',
-  337: 'disney_plus',
-  1899: 'hbo_max',
-  384: 'hbo_max',
-  350: 'apple_tv',
+  // 2 is the Apple TV store, kept so rent/buy offers still show.
   2: 'apple_tv',
-  15: 'hulu',
-  11: 'mubi',
+  ...Object.fromEntries(
+    Object.entries(FLIXY_TO_TMDB_PROVIDER).flatMap(([serviceId, ids]) =>
+      ids.map((id) => [id, serviceId]),
+    ),
+  ),
 };
 
 /**
@@ -192,57 +255,144 @@ export function uuidToTmdbId(uuid: string): { tmdbId: number; type: 'movie' | 't
   };
 }
 
-// In-memory request deduplication cache to prevent concurrent N+1 or burst request loops
-const pendingRequests = new Map<string, Promise<unknown>>();
+// In-memory request deduplication cache to prevent concurrent N+1 or burst request loops.
+// Entries are ref-counted: one caller aborting (unmounted query) must not cancel the
+// shared request for the others; the fetch aborts only when nobody is waiting anymore.
+type PendingRequest = { promise: Promise<unknown>; controller: AbortController; refs: number };
+const pendingRequests = new Map<string, PendingRequest>();
+
+function abortError(): Error {
+  const error = new Error('Aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+/** Resolves with `promise` but rejects early (AbortError) when `signal` aborts. */
+function raceWithSignal<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  onAbort: () => void,
+): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      onAbort();
+      reject(abortError());
+    };
+    if (signal.aborted) {
+      abort();
+      return;
+    }
+    signal.addEventListener('abort', abort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', abort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', abort);
+        reject(error);
+      },
+    );
+  });
+}
 
 /**
  * Helper to call the TMDB API
  */
-async function callTmdb(endpoint: string, params: Record<string, string> = {}): Promise<unknown> {
-  if (!TMDB_API_KEY) {
+async function callTmdb(
+  endpoint: string,
+  params: Record<string, string> = {},
+  options: TmdbCallOptions = {},
+): Promise<unknown> {
+  // STAB-01: with the v4 read token we authenticate via the Bearer header only,
+  // so the key never lands in the URL (Sentry breadcrumbs, logs, proxies).
+  // The query-string key is kept only as a fallback when no token exists.
+  if (!TMDB_READ_ACCESS_TOKEN && !TMDB_API_KEY) {
     throw new Error('TMDB_API_KEY is not configured.');
   }
+  const callerSignal = options.signal;
+  if (callerSignal?.aborted) throw abortError();
   const queryParams = new URLSearchParams({
-    language: tmdbLanguage,
+    language: options.language ?? tmdbLanguage,
     ...params,
-    api_key: TMDB_API_KEY,
   });
+  if (!TMDB_READ_ACCESS_TOKEN) queryParams.set('api_key', TMDB_API_KEY);
   const url = `${BASE_URL}${endpoint}?${queryParams.toString()}`;
 
-  const cached = pendingRequests.get(url);
-  if (cached) return cached;
+  const release = (entry: PendingRequest) => {
+    entry.refs -= 1;
+    if (entry.refs <= 0) {
+      entry.controller.abort();
+      if (pendingRequests.get(url) === entry) pendingRequests.delete(url);
+    }
+  };
 
-  const promise = (async () => {
+  const cached = pendingRequests.get(url);
+  if (cached) {
+    cached.refs += 1;
+    return raceWithSignal(cached.promise, callerSignal, () => release(cached));
+  }
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (TMDB_READ_ACCESS_TOKEN) {
+    headers.Authorization = `Bearer ${TMDB_READ_ACCESS_TOKEN}`;
+  }
+
+  const shared = new AbortController();
+
+  // STAB-21: zaman asimi govde indirmeyi de kapsar; yarim kalan bir govde ortak
+  // (dedupe) promise'i ve ayni URL'yi bekleyen herkesi sonsuza dek asmasin.
+  type Attempt = { response: Response; body: unknown };
+  const attempt = async (): Promise<Attempt> => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), TMDB_REQUEST_TIMEOUT_MS);
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    if (TMDB_READ_ACCESS_TOKEN) {
-      headers.Authorization = `Bearer ${TMDB_READ_ACCESS_TOKEN}`;
-    }
-
+    const onSharedAbort = () => controller.abort();
+    if (shared.signal.aborted) controller.abort();
+    else shared.signal.addEventListener('abort', onSharedAbort, { once: true });
     try {
       const response = await fetch(url, { headers, signal: controller.signal });
-      if (!response.ok) {
-        const error = new Error(
-          `TMDB API call failed: ${response.status} ${response.statusText}`,
-        ) as Error & { status: number };
-        error.status = response.status;
-        throw error;
-      }
-      return response.json();
+      const body = response.ok ? await response.json() : undefined;
+      return { response, body };
     } finally {
       clearTimeout(timeout);
+      shared.signal.removeEventListener('abort', onSharedAbort);
     }
+  };
+
+  const promise = (async () => {
+    let { response, body } = await attempt();
+    // STAB-20: 429 -> back off (honouring Retry-After) and retry a few times.
+    for (
+      let retry = 0;
+      !response.ok && response.status === 429 && retry < TMDB_MAX_429_RETRIES;
+      retry++
+    ) {
+      const retryAfter = parseRetryAfterMs(response.headers?.get?.('Retry-After'));
+      const backoff = Math.min(TMDB_RETRY_BASE_MS * 2 ** retry, TMDB_RETRY_MAX_MS);
+      await sleep(Math.min(retryAfter ?? backoff, TMDB_RETRY_MAX_MS));
+      if (shared.signal.aborted) throw abortError();
+      ({ response, body } = await attempt());
+    }
+    if (!response.ok) {
+      const error = new Error(
+        `TMDB API call failed: ${response.status} ${response.statusText}`,
+      ) as Error & { status: number };
+      error.status = response.status;
+      throw error;
+    }
+    return body;
   })();
 
-  pendingRequests.set(url, promise);
-  try {
-    return await promise;
-  } finally {
-    pendingRequests.delete(url);
-  }
+  const entry: PendingRequest = { promise, controller: shared, refs: 1 };
+  pendingRequests.set(url, entry);
+  const cleanup = () => {
+    if (pendingRequests.get(url) === entry) pendingRequests.delete(url);
+  };
+  promise.then(cleanup, cleanup);
+  return raceWithSignal(promise, callerSignal, () => release(entry));
 }
 
 /**
@@ -396,45 +546,94 @@ export function mapTmdbToTitle(
 /**
  * Fetches a single title's details by TMDB ID
  */
-export async function fetchTmdbTitle(tmdbId: number, type: 'movie' | 'tv'): Promise<Title> {
-  const data = await callTmdb(`/${type}/${tmdbId}`, {
-    append_to_response: 'credits,videos,watch/providers',
-  });
+export async function fetchTmdbTitle(
+  tmdbId: number,
+  type: 'movie' | 'tv',
+  options: TmdbCallOptions = {},
+): Promise<Title> {
+  const data = await callTmdb(
+    `/${type}/${tmdbId}`,
+    { append_to_response: 'credits,videos,watch/providers' },
+    options,
+  );
   return mapTmdbToTitle(data as TmdbTitle, type);
 }
 
+export type TmdbTitlesByIdsResult = {
+  titles: Title[];
+  /** ids whose fetch failed with a (possibly transient) error: not "not found". */
+  failedIds: string[];
+};
+
+/** Runs `worker` over `items` with at most `limit` in flight. */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await worker(items[index] as T);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
 /**
- * Fetches multiple titles by UUIDs (e.g. for watchlist load)
+ * Fetches multiple titles by UUIDs with bounded concurrency and reports which
+ * ids failed so callers can avoid caching a degraded result as success.
+ * A 404 is a permanent "gone" and is not counted as failed.
  */
-export async function fetchTmdbTitlesByIds(uuids: string[]): Promise<Title[]> {
-  const promises = uuids.map(async (uuid) => {
+export async function fetchTmdbTitlesByIdsDetailed(
+  uuids: string[],
+  options: TmdbCallOptions = {},
+): Promise<TmdbTitlesByIdsResult> {
+  const failedIds: string[] = [];
+  const results = await mapWithConcurrency(uuids, TMDB_DETAIL_CONCURRENCY, async (uuid) => {
     const tmdbInfo = uuidToTmdbId(uuid);
     if (!tmdbInfo) return null;
+    if (options.signal?.aborted) throw abortError();
     try {
-      return await fetchTmdbTitle(tmdbInfo.tmdbId, tmdbInfo.type);
+      return await fetchTmdbTitle(tmdbInfo.tmdbId, tmdbInfo.type, options);
     } catch (e) {
+      // Iptal edilen sorgu hata sayilmaz; yukari firlat ki React Query iptal etsin.
+      if (options.signal?.aborted) throw e;
+      if ((e as { status?: number })?.status !== 404) failedIds.push(uuid);
       console.error(`Failed to fetch TMDB details for ${uuid}`, e);
       return null;
     }
   });
+  return { titles: results.filter((t): t is Title => t !== null), failedIds };
+}
 
-  const results = await Promise.all(promises);
-  return results.filter((t): t is Title => t !== null);
+/**
+ * Fetches multiple titles by UUIDs (e.g. for watchlist load). Failed ids are
+ * dropped (legacy behaviour); use fetchTmdbTitlesByIdsDetailed to see them.
+ */
+export async function fetchTmdbTitlesByIds(
+  uuids: string[],
+  options: TmdbCallOptions = {},
+): Promise<Title[]> {
+  return (await fetchTmdbTitlesByIdsDetailed(uuids, options)).titles;
 }
 
 export type TmdbDiscoverFilter = {
-  region?: string;
-  serviceIds?: string[];
-  genres?: string[];
-  kinds?: ('movie' | 'tv')[];
-  minYear?: number;
-  maxYear?: number;
+  region?: string | undefined;
+  serviceIds?: string[] | undefined;
+  genres?: string[] | undefined;
+  kinds?: ('movie' | 'tv')[] | undefined;
+  minYear?: number | undefined;
+  maxYear?: number | undefined;
   /** Origin country ISO-3166 alpha-2 filter (e.g. "TR", "US", "KR"). */
-  originCountry?: string;
+  originCountry?: string | undefined;
   /** Vibe-derived genre OR-list merged into `with_genres`. */
-  vibeGenres?: string[];
-  limit?: number;
-  page?: number;
+  vibeGenres?: string[] | undefined;
+  limit?: number | undefined;
+  page?: number | undefined;
 };
 
 // ISO-3166 alpha-2 -> ISO-639-1 used to drive TMDB `with_original_language`.
@@ -457,13 +656,27 @@ const COUNTRY_LANGUAGE_MAP: Record<string, string> = {
  * Queries TMDB discover endpoint based on filters.
  * No longer executes N+1 calls to fetch providers; maps immediately.
  */
-export async function discoverTmdbTitles(filter: TmdbDiscoverFilter): Promise<Title[]> {
+export async function discoverTmdbTitles(
+  filter: TmdbDiscoverFilter,
+  options: TmdbCallOptions = {},
+): Promise<Title[]> {
   const kinds = filter.kinds && filter.kinds.length > 0 ? filter.kinds : (['movie', 'tv'] as const);
   const results: Title[] = [];
 
-  const serviceProviders = filter.serviceIds
-    ?.map((id) => FLIXY_TO_TMDB_PROVIDER[id])
-    .filter(Boolean);
+  // STAB-39: TMDB'nin `with_watch_providers=a|b` OR filtresi hangi sağlayıcının
+  // eşleştiğini söylemez. Her servis için ayrı sorgu atıp availability'yi yalnızca
+  // gerçekten eşleşen servise yazıyoruz. İstek havuzunu korumak için servis sayısı
+  // sınırlı ve eşzamanlılık TMDB_DETAIL_CONCURRENCY ile kısıtlı.
+  // `providerId` is TMDB's OR-list, e.g. "9|119".
+  const serviceTargets: { serviceId: string; providerId: string }[] = [];
+  const seenProviders = new Set<string>();
+  for (const serviceId of filter.serviceIds ?? []) {
+    const providerId = FLIXY_TO_TMDB_PROVIDER[serviceId]?.join('|');
+    if (!providerId || seenProviders.has(providerId)) continue;
+    seenProviders.add(providerId);
+    serviceTargets.push({ serviceId, providerId });
+    if (serviceTargets.length >= MAX_DISCOVER_SERVICE_QUERIES) break;
+  }
 
   const region = filter.region || 'US';
   const originCountry = filter.originCountry?.toUpperCase();
@@ -476,7 +689,8 @@ export async function discoverTmdbTitles(filter: TmdbDiscoverFilter): Promise<Ti
     new Set([...(filter.genres ?? []), ...(filter.vibeGenres ?? [])]),
   );
 
-  const fetchPromises = kinds.map(async (kind) => {
+  const failures: unknown[] = [];
+  const buildParams = (kind: 'movie' | 'tv'): Record<string, string> => {
     const params: Record<string, string> = {
       sort_by: 'popularity.desc',
       watch_region: region,
@@ -484,10 +698,6 @@ export async function discoverTmdbTitles(filter: TmdbDiscoverFilter): Promise<Ti
 
     if (filter.page && filter.page > 1) {
       params.page = String(filter.page);
-    }
-
-    if (serviceProviders && serviceProviders.length > 0) {
-      params.with_watch_providers = serviceProviders.join('|');
     }
 
     if (mergedGenres.length > 0) {
@@ -522,35 +732,83 @@ export async function discoverTmdbTitles(filter: TmdbDiscoverFilter): Promise<Ti
       params[yearKey] = `${filter.maxYear}-12-31`;
     }
 
-    try {
-      const data = await callTmdb(`/discover/${kind}`, params);
-      const items = ((data as TmdbListResponse).results || []).slice(0, filter.limit || 30);
+    return params;
+  };
 
-      // Map immediately without loading individual providers to prevent N+1 queries.
-      // Optimistically inject the queried service provider if filtered.
+  const runQuery = async (
+    kind: 'movie' | 'tv',
+    params: Record<string, string>,
+    serviceId: string | null,
+    perQueryLimit: number,
+  ): Promise<Title[]> => {
+    try {
+      const data = await callTmdb(`/discover/${kind}`, params, options);
+      const items = ((data as TmdbListResponse).results || []).slice(0, perQueryLimit);
+      const observedAt = new Date().toISOString();
       return items.map((item: TmdbTitle) => {
         const title = mapTmdbToTitle(item, kind);
-        if (filter.serviceIds && filter.serviceIds.length > 0) {
-          title.availability = filter.serviceIds.map((srvId) => ({
-            serviceId: srvId,
-            region: region.toUpperCase(),
-            offerType: 'subscription' as const,
-            deepLink: null,
-            observedAt: new Date().toISOString(),
-          }));
+        // Yalnızca TMDB'nin bu sorguda gerçekten eşleştirdiği servis yazılır.
+        if (serviceId) {
+          title.availability = [
+            {
+              serviceId,
+              region: region.toUpperCase(),
+              offerType: 'subscription' as const,
+              deepLink: null,
+              observedAt,
+            },
+          ];
         }
         return title;
       });
     } catch (e) {
+      if (options.signal?.aborted) throw e;
       console.error(`Failed to discover TMDB titles for ${kind}`, e);
+      failures.push(e);
       return [];
     }
+  };
+
+  // Her (tür, servis) çifti bir sorgu; servis filtresi yoksa tür başına tek sorgu.
+  type DiscoverJob = { kind: 'movie' | 'tv'; serviceId: string | null; providerId: string | null };
+  const jobs: DiscoverJob[] = [];
+  for (const kind of kinds) {
+    if (serviceTargets.length === 0) {
+      jobs.push({ kind, serviceId: null, providerId: null });
+    } else {
+      for (const target of serviceTargets) jobs.push({ kind, ...target });
+    }
+  }
+  const totalLimit = filter.limit || 30;
+  const jobOutputs = await mapWithConcurrency(jobs, TMDB_DETAIL_CONCURRENCY, async (job) => {
+    const params = buildParams(job.kind);
+    if (job.providerId != null) params.with_watch_providers = job.providerId;
+    const perQueryLimit =
+      serviceTargets.length > 1
+        ? Math.max(5, Math.ceil(totalLimit / serviceTargets.length))
+        : totalLimit;
+    return runQuery(job.kind, params, job.serviceId, perQueryLimit);
   });
 
-  const outputs = await Promise.all(fetchPromises);
-  for (const list of outputs) {
-    results.push(...list);
+  // STAB-20: her sorgu başarısızsa boş "başarı" yerine hatayı yüzeye çıkar.
+  if (failures.length > 0 && failures.length === jobs.length) throw failures[0];
+
+  // Aynı başlık birden fazla servisten gelirse availability'ler birleştirilir.
+  const merged = new Map<string, Title>();
+  for (const list of jobOutputs) {
+    for (const title of list) {
+      const prev = merged.get(title.id);
+      if (!prev) {
+        merged.set(title.id, title);
+        continue;
+      }
+      const have = new Set(prev.availability.map((a) => a.serviceId));
+      for (const av of title.availability) {
+        if (!have.has(av.serviceId)) prev.availability.push(av);
+      }
+    }
   }
+  results.push(...merged.values());
 
   // Keep each requested kind's page. Sorting then globally slicing this merged
   // array made high-popularity TV results evict every movie before the deck
@@ -561,9 +819,12 @@ export async function discoverTmdbTitles(filter: TmdbDiscoverFilter): Promise<Ti
 /**
  * Search multi-search endpoint. Maps immediately without N+1 providers fetches.
  */
-export async function searchTmdbTitles(query: string): Promise<Title[]> {
+export async function searchTmdbTitles(
+  query: string,
+  options: TmdbCallOptions = {},
+): Promise<Title[]> {
   try {
-    const data = await callTmdb('/search/multi', { query });
+    const data = await callTmdb('/search/multi', { query }, options);
     const results = (data as TmdbListResponse).results || [];
 
     const validItems = results.filter(
@@ -577,7 +838,8 @@ export async function searchTmdbTitles(query: string): Promise<Title[]> {
       })
       .sort((a: Title, b: Title) => b.popularity - a.popularity);
   } catch (e) {
-    console.error('TMDB Search failed', e);
-    return [];
+    // STAB-20: do not turn a failure into "no results"; callers decide.
+    if (!options.signal?.aborted) console.error('TMDB Search failed', e);
+    throw e;
   }
 }

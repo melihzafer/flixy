@@ -1,6 +1,8 @@
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
+  // BE-35: --runInBand yerine yarim cekirdekle paralel (suite'ler global durum paylasmaz)
+  maxWorkers: '50%',
   testMatch: ['<rootDir>/src/**/__tests__/**/*.test.ts'],
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   moduleNameMapper: {

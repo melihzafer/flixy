@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Push oncesi hizli kapi: tip kontrolu + testler (CI ayrica calisir)
+pnpm typecheck && pnpm test

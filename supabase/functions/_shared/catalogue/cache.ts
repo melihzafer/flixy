@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export async function getCachedTmdbResponse<T>(

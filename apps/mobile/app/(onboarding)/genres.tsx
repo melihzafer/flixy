@@ -1,13 +1,16 @@
 import { router } from 'expo-router';
-import { ArrowRight } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ONBOARDING } from '@flixy/shared';
 
+import { Button } from '../../src/components/Button';
 import { Screen } from '../../src/components/Screen';
 import { Text } from '../../src/components/Text';
+import { genreLabel } from '../../src/features/catalogue/genreLabels';
 import { useGenres, useUpdatePreferences } from '../../src/features/onboarding/hooks';
 import { FALLBACK_GENRES_PARSED } from '../../src/lib/fallbackCatalogue';
 import { colors, fonts } from '../../src/theme/tokens';
@@ -31,11 +34,7 @@ function Dots({ current, total }: { current: number; total: number }) {
             borderRadius: 2,
             flex: 1,
             backgroundColor:
-              i < current
-                ? colors.accent
-                : i === current
-                  ? 'rgba(255,77,28,0.5)'
-                  : 'rgba(255,255,255,0.1)',
+              i < current ? colors.accent : i === current ? colors.accentBorder : colors.border2,
           }}
         />
       ))}
@@ -45,6 +44,7 @@ function Dots({ current, total }: { current: number; total: number }) {
 
 export default function GenresStep() {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const { data: genres } = useGenres();
   const update = useUpdatePreferences();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -69,11 +69,19 @@ export default function GenresStep() {
     );
   };
 
+  // Atla: 3 tur kapisi yok; kullanicinin yaptigi kismi secim korunur.
+  const onSkip = () => {
+    update.mutate(
+      { selected_genres: Array.from(selected).slice(0, ONBOARDING.MAX_GENRES) },
+      { onSuccess: () => router.push('/(onboarding)/cold-start') },
+    );
+  };
+
   const genreOptions = genres ?? FALLBACK_GENRES_PARSED;
 
   return (
     <Screen scroll={false}>
-      <Dots current={2} total={5} />
+      <Dots current={2} total={4} />
 
       <View style={{ paddingHorizontal: 20, flex: 1 }}>
         <Text
@@ -85,18 +93,21 @@ export default function GenresStep() {
             marginBottom: 8,
           }}
         >
-          What do you love{'\n'}to watch?
+          {t('onboarding.genresHeadline', 'What do you love\nto watch?')}
         </Text>
         <Text
           style={{
             fontSize: 13,
-            color: 'rgba(245,245,240,0.45)',
+            color: colors.textMuted,
             lineHeight: 20,
             marginBottom: 24,
             fontFamily: fonts.body,
           }}
         >
-          Pick at least 3 genres.
+          {t('onboarding.genresHelpOptional', {
+            defaultValue: 'Pick at least {{min}} genres for better picks, or skip for now.',
+            min: ONBOARDING.MIN_GENRES,
+          })}
         </Text>
 
         <View
@@ -109,21 +120,29 @@ export default function GenresStep() {
         >
           {genreOptions.map((genre) => {
             const isOn = selected.has(genre.id);
-            const label = t(`genres.${genre.id}`, genre.id.replace(/_/g, ' '));
+            const label = genreLabel(t, genre.id);
             return (
               <Pressable
                 key={genre.id}
                 onPress={() => toggle(genre.id)}
+                accessibilityRole="checkbox"
+                accessibilityLabel={label}
+                accessibilityState={{ checked: isOn }}
+                hitSlop={4}
                 style={{
-                  minHeight: 34,
-                  paddingHorizontal: 12,
+                  minHeight: 44,
+                  paddingHorizontal: 14,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
                   borderRadius: 12,
                   borderWidth: 1,
                   borderColor: isOn ? colors.accentBorder : colors.border,
-                  backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
+                  backgroundColor: isOn ? colors.accentDim : colors.surface,
                   justifyContent: 'center',
                 }}
               >
+                {isOn ? <Check size={14} color={colors.accent} strokeWidth={2.6} /> : null}
                 <Text
                   style={{
                     fontSize: 13,
@@ -139,32 +158,24 @@ export default function GenresStep() {
         </View>
       </View>
 
-      <View style={{ paddingHorizontal: 20, paddingBottom: 32, marginTop: 'auto' }}>
-        <Pressable
+      <View style={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 16, marginTop: 'auto' }}>
+        <Button
+          label={t('common.continue', 'Continue')}
           onPress={onContinue}
-          disabled={!canContinue || update.isPending}
-          style={{
-            width: '100%',
-            height: 54,
-            backgroundColor: colors.accent,
-            borderRadius: 14,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            opacity: !canContinue || update.isPending ? 0.3 : 1,
-          }}
+          disabled={!canContinue}
+          loading={update.isPending}
+        />
+        <Pressable
+          onPress={onSkip}
+          disabled={update.isPending}
+          accessibilityRole="button"
+          accessibilityLabel={t('onboarding.coldStartSkip', 'Skip for now')}
+          hitSlop={8}
+          style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 8 }}
         >
-          <Text
-            style={{
-              fontFamily: fonts.bodySemi,
-              fontSize: 16,
-              color: colors.onAccent,
-            }}
-          >
-            Continue
+          <Text style={{ fontSize: 14, fontFamily: fonts.bodySemi, color: colors.textMuted }}>
+            {t('onboarding.coldStartSkip', 'Skip for now')}
           </Text>
-          <ArrowRight size={18} color={colors.onAccent} strokeWidth={2.4} />
         </Pressable>
       </View>
     </Screen>

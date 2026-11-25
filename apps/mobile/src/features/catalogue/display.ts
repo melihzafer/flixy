@@ -54,7 +54,13 @@ export function toTitleDisplay(t: Title): TitleDisplay {
       hulu: 'Hulu',
       apple_tv: 'Apple TV+',
       mubi: 'MUBI',
+      paramount: 'Paramount+',
       paramount_plus: 'Paramount+',
+      peacock: 'Peacock',
+      exxen: 'Exxen',
+      movistar: 'Movistar Plus+',
+      canal_plus: 'Canal+',
+      globoplay: 'Globoplay',
     };
     return map[s] ?? s;
   });

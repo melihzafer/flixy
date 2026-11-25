@@ -299,7 +299,7 @@ function mapAvailabilityList(input: {
   kind: ContentType;
   region: string;
   offerType: OfferType;
-  providers?: TmdbProvider[];
+  providers?: TmdbProvider[] | undefined;
   deepLink: string | null;
   observedAt: string;
 }): PlannedAvailabilityRow[] {

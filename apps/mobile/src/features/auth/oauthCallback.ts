@@ -1,5 +1,5 @@
 import { logger } from '../../lib/logger';
-import { supabase } from '../../lib/supabase';
+import { supabase, supabaseProjectUrl } from '../../lib/supabase';
 
 type OAuthCallbackSource = 'deep_link' | 'web_browser';
 type OAuthBrowserResult = { type: string; url?: string };
@@ -25,6 +25,25 @@ type OAuthBrowserResultClassification =
 
 const OAUTH_CALLBACK_SCHEME = 'flixy';
 const OAUTH_UNIVERSAL_LINK_HOST = 'flixy.app';
+// Yalnızca bilinen web origin'i (env ile yapılandırılabilir) kabul edilir; joker *.vercel.app yok.
+const DEFAULT_WEB_APP_ORIGIN = 'https://flixy-web.vercel.app';
+function getWebAppHost(): string | null {
+  try {
+    return new URL(process.env.EXPO_PUBLIC_WEB_APP_ORIGIN?.trim() || DEFAULT_WEB_APP_ORIGIN)
+      .hostname;
+  } catch {
+    return null;
+  }
+}
+
+function getCurrentWebHostname(): string | null {
+  try {
+    return typeof window !== 'undefined' ? (window.location?.hostname ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 const OAUTH_CALLBACK_PATHS = new Set(['', '/', '/auth/callback', '/oauth/google']);
 const pendingCallbackCompletions = new Map<string, Promise<OAuthCallbackResult>>();
 const CALLBACK_DEDUPE_MS = 15_000;
@@ -46,12 +65,12 @@ function isAllowedOAuthCallbackUrl(url: string) {
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
       const path = parsed.pathname || '';
       const isLocalhost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
-      const isVercel = parsed.hostname.endsWith('.vercel.app');
+      const currentHost = getCurrentWebHostname();
       const isAllowedHost =
         parsed.hostname === OAUTH_UNIVERSAL_LINK_HOST ||
         isLocalhost ||
-        isVercel ||
-        (typeof window !== 'undefined' && parsed.hostname === window.location.hostname);
+        parsed.hostname === getWebAppHost() ||
+        (currentHost !== null && parsed.hostname === currentHost);
       return isAllowedHost && OAUTH_CALLBACK_PATHS.has(path);
     }
     if (
@@ -79,6 +98,30 @@ function getCallbackParams(url: string) {
     queryParams: new URLSearchParams(query),
     hashParams: new URLSearchParams(hash),
   };
+}
+
+/**
+ * STAB-26: implicit (#access_token) geri donusu yalnizca eski/gonderilmis linkler
+ * icin korunur. Token, bu projenin Supabase auth'unca basilmis bir JWT degilse
+ * (iss/exp/sub) reddedilir; baska projeden/uydurma token ile oturum sabitleme
+ * (session fixation) engellenir. Not: ayni projedeki saldirganin kendi hesabinin
+ * tokeni implicit akista kriptografik olarak ayirt edilemez; bu yuzden yeni
+ * akislar PKCE'dir (kod dogrulayici cihazda kalir).
+ */
+function isTrustedAccessToken(token: string): boolean {
+  try {
+    const part = token.split('.')[1];
+    if (!part || typeof atob !== 'function' || !supabaseProjectUrl) return false;
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { iss?: string; sub?: string; exp?: number };
+    if (!payload.sub || typeof payload.exp !== 'number') return false;
+    if (payload.exp * 1000 < Date.now()) return false;
+    const expectedIss = `${new URL(supabaseProjectUrl).origin}/auth/v1`;
+    return payload.iss === expectedIss;
+  } catch {
+    return false;
+  }
 }
 
 function hashSensitiveValue(value: string) {
@@ -199,6 +242,9 @@ export async function completeOAuthCallbackUrl(
       return { handled: true, flow: 'pkce' };
     }
 
+    if (!isTrustedAccessToken(callback.access_token)) {
+      throw new Error('Google sign-in could not be completed.');
+    }
     const { error } = await supabase.auth.setSession({
       access_token: callback.access_token,
       refresh_token: callback.refresh_token,

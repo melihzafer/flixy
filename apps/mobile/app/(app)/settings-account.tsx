@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { SettingsRow } from '../../src/components/ListRow';
 import { SettingsPage } from '../../src/components/SettingsPage';
+import { confirmSignOut } from '../../src/features/auth/confirmSignOut';
 import { useSignOut } from '../../src/features/auth/hooks';
 import { useSession } from '../../src/features/auth/useSession';
 import { PLAN_NAMES } from '../../src/features/entitlements/constants';
@@ -17,19 +18,28 @@ export default function SettingsAccount() {
   const { data: entitlementSnapshot } = useEntitlements();
   const signOut = useSignOut();
   const email = auth?.user?.email ?? t('settingsPages.account.noEmail', 'No email connected');
-  const connected =
-    auth?.user?.app_metadata?.provider ??
-    (auth?.isAnonymous
-      ? t('profile.row.accountPreview', 'Preview')
-      : t('settingsPages.account.email', 'Email'));
+  const provider = auth?.user?.app_metadata?.provider as string | undefined;
+  const providerLabels: Record<string, string> = {
+    email: t('settingsPages.account.email', 'Email'),
+    google: t('settingsPages.account.providerGoogle', 'Google'),
+    apple: t('settingsPages.account.providerApple', 'Apple'),
+    anonymous: t('profile.row.accountPreview', 'Preview'),
+  };
+  const connected = auth?.isAnonymous
+    ? providerLabels.anonymous
+    : ((provider && providerLabels[provider]) ??
+      provider ??
+      t('settingsPages.account.email', 'Email'));
 
   const handleSignOut = () => {
-    events.settingsDetailOpened('sign_out');
-    signOut.mutate(undefined, {
-      onSuccess: () => {
-        events.signedOut();
-        router.replace(WELCOME_ROUTE);
-      },
+    confirmSignOut(t, !!auth?.isAnonymous, () => {
+      events.settingsDetailOpened('sign_out');
+      signOut.mutate(undefined, {
+        onSuccess: () => {
+          events.signedOut();
+          router.replace(WELCOME_ROUTE);
+        },
+      });
     });
   };
 

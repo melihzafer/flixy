@@ -12,7 +12,12 @@ function log(level: Level, message: string, context?: Record<string, unknown>) {
     fn(`[${level}] ${message}`, context ?? '');
   }
   const sentryLevel = level === 'debug' ? 'info' : level === 'warn' ? 'warning' : level;
-  Sentry.addBreadcrumb({ category: 'app', level: sentryLevel, message, data: context });
+  Sentry.addBreadcrumb({
+    category: 'app',
+    level: sentryLevel,
+    message,
+    ...(context ? { data: context } : {}),
+  });
 }
 
 export const logger = {

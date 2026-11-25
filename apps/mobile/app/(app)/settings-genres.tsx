@@ -8,6 +8,7 @@ import { ONBOARDING } from '@flixy/shared';
 import { Button } from '../../src/components/Button';
 import { SettingsPage } from '../../src/components/SettingsPage';
 import { Text } from '../../src/components/Text';
+import { genreLabel } from '../../src/features/catalogue/genreLabels';
 import {
   useGenres,
   useUpdatePreferences,
@@ -23,7 +24,6 @@ export default function EditGenresScreen() {
   const update = useUpdatePreferences();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
-  const [mode, setMode] = useState<'allow' | 'block'>('allow');
   const hydratedRef = useRef(false);
 
   useEffect(() => {
@@ -33,38 +33,35 @@ export default function EditGenresScreen() {
     hydratedRef.current = true;
   }, [prefs]);
 
+  // Tek liste, her çip için üçlü durum: kapalı -> göster -> asla gösterme -> kapalı
   const toggle = (id: string) => {
-    if (mode === 'allow') {
+    if (selected.has(id)) {
       setSelected((current) => {
         const next = new Set(current);
-        if (next.has(id)) next.delete(id);
-        else if (next.size < ONBOARDING.MAX_GENRES) next.add(id);
+        next.delete(id);
         return next;
       });
+      setBlocked((current) => new Set(current).add(id));
+      return;
+    }
+    if (blocked.has(id)) {
       setBlocked((current) => {
-        if (!current.has(id)) return current;
         const next = new Set(current);
         next.delete(id);
         return next;
       });
       return;
     }
-
-    setBlocked((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-    setSelected((current) => {
-      if (!current.has(id)) return current;
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
+    if (selected.size < ONBOARDING.MAX_GENRES) {
+      setSelected((current) => new Set(current).add(id));
+    } else {
+      // Üst sınıra ulaşıldı: "göster" atlanır, doğrudan "asla gösterme"
+      setBlocked((current) => new Set(current).add(id));
+    }
   };
 
   const save = () => {
+    update.reset();
     update.mutate(
       {
         selected_genres: Array.from(selected).slice(0, ONBOARDING.MAX_GENRES),
@@ -79,84 +76,57 @@ export default function EditGenresScreen() {
 
   return (
     <SettingsPage
-      title={t('settingsPages.genres.title', 'Favourite genres')}
+      title={t('settings.genres', 'Genres')}
       subtitle={t(
         'settingsPages.genres.subtitle',
-        'Choose the main genres you want. Use Never show for genres that must stay out of Discover.',
+        'Pick {{min}}-{{max}} genres you like. Discover will still leave room for surprises.',
         {
           min: ONBOARDING.MIN_GENRES,
           max: ONBOARDING.MAX_GENRES,
         },
       )}
     >
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: mode === 'allow' }}
-          onPress={() => setMode('allow')}
-          style={{
-            minHeight: 44,
-            paddingHorizontal: 13,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: mode === 'allow' ? colors.accentBorder : colors.border,
-            backgroundColor: mode === 'allow' ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-            justifyContent: 'center',
-          }}
-        >
-          <Text
-            style={{
-              fontFamily: fonts.bodySemi,
-              color: mode === 'allow' ? colors.text : colors.textMuted,
-            }}
-          >
-            Show me ({selected.size})
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: mode === 'block' }}
-          onPress={() => setMode('block')}
-          style={{
-            minHeight: 44,
-            paddingHorizontal: 13,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: mode === 'block' ? colors.accentBorder : colors.border,
-            backgroundColor: mode === 'block' ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-            justifyContent: 'center',
-          }}
-        >
-          <Text
-            style={{
-              fontFamily: fonts.bodySemi,
-              color: mode === 'block' ? colors.text : colors.textMuted,
-            }}
-          >
-            Never show ({blocked.size})
-          </Text>
-        </Pressable>
+      <View style={{ gap: 4 }}>
+        <Text style={{ fontFamily: fonts.bodySemi, color: colors.text }}>
+          {t('settingsPages.genres.showMe', 'Show me ({{count}})', { count: selected.size })}
+          {'  ·  '}
+          {t('settingsPages.genres.neverShow', 'Never show ({{count}})', { count: blocked.size })}
+        </Text>
+        <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.textMuted }}>
+          {t('settingsPages.genres.tapHint', 'Tap a genre to cycle: show, never show, off.')}
+        </Text>
       </View>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {genreOptions.map((genre) => {
-          const active = mode === 'allow' ? selected.has(genre.id) : blocked.has(genre.id);
-          const label = t(`genres.${genre.id}`, genre.id.replace(/_/g, ' '));
+          const state = selected.has(genre.id) ? 'show' : blocked.has(genre.id) ? 'never' : 'off';
+          const label = genreLabel(t, genre.id);
+          const stateLabel =
+            state === 'show'
+              ? t('settingsPages.genres.stateShow', 'Show')
+              : state === 'never'
+                ? t('settingsPages.genres.stateNever', 'Never show')
+                : t('settingsPages.genres.stateOff', 'Off');
           return (
             <Pressable
               key={genre.id}
               testID={`settings-genre-${genre.id}`}
               accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`${label}${active ? ', selected' : ''}`}
+              accessibilityState={{ selected: state !== 'off' }}
+              accessibilityLabel={`${label}, ${stateLabel}`}
               onPress={() => toggle(genre.id)}
               style={{
                 minHeight: 44,
                 paddingHorizontal: 12,
                 borderRadius: 12,
                 borderWidth: 1,
-                borderColor: active ? colors.accentBorder : colors.border,
-                backgroundColor: active ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
+                borderColor: state === 'off' ? colors.border : colors.accentBorder,
+                backgroundColor:
+                  state === 'show'
+                    ? 'rgba(255,77,28,0.14)'
+                    : state === 'never'
+                      ? 'rgba(245,245,240,0.08)'
+                      : 'rgba(245,245,240,0.035)',
                 justifyContent: 'center',
               }}
             >
@@ -164,10 +134,12 @@ export default function EditGenresScreen() {
                 style={{
                   fontFamily: fonts.bodySemi,
                   fontSize: 13,
-                  color: active ? colors.text : colors.textMuted,
+                  color: state === 'off' ? colors.textMuted : colors.text,
+                  textDecorationLine: state === 'never' ? 'line-through' : 'none',
                 }}
               >
                 {label}
+                {state === 'never' ? ` · ${stateLabel}` : ''}
               </Text>
             </Pressable>
           );
@@ -175,6 +147,29 @@ export default function EditGenresScreen() {
       </View>
 
       <View style={{ gap: 8 }}>
+        {!canSave ? (
+          <Text style={{ fontFamily: fonts.body, fontSize: 13, color: colors.textMuted }}>
+            {t(
+              'settingsPages.genres.needMore',
+              'Pick at least {{min}} genres to save ({{count}} so far).',
+              {
+                min: ONBOARDING.MIN_GENRES,
+                count: selected.size,
+              },
+            )}
+          </Text>
+        ) : null}
+        {update.isError ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ fontFamily: fonts.body, fontSize: 13, color: colors.left }}
+          >
+            {t(
+              'settingsPages.genres.saveError',
+              "Couldn't save your genres. Tap Save to try again.",
+            )}
+          </Text>
+        ) : null}
         <Button
           testID="settings-genres-save"
           label={t('settingsPages.genres.save', 'Save genres')}

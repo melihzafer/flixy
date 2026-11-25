@@ -89,10 +89,8 @@ export const Input = forwardRef<TextInput, Props>(function Input(
         {hasSecureToggle ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${passwordVisible ? hidePasswordLabel : showPasswordLabel} ${
-              label ?? 'password'
-            }`}
-            accessibilityState={{ expanded: passwordVisible }}
+            accessibilityLabel={showPasswordLabel}
+            accessibilityState={{ checked: passwordVisible }}
             hitSlop={8}
             onPress={() => setPasswordVisible((value) => !value)}
             style={({ pressed }) => [styles.toggleShell, pressed && styles.togglePressed]}

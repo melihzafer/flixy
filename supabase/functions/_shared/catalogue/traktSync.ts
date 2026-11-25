@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 // Trakt trending sync. Pulls /movies/trending and /shows/trending, then
 // writes the watcher counts back to public.titles.trakt_watchers (and
 // trakt_synced_at) for any title we already ingested from TMDB. This is

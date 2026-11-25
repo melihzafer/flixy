@@ -1,24 +1,40 @@
 import {
   Brain,
+  Check,
+  Drama,
+  Eye,
+  Film,
   Flame,
+  Ghost,
+  Glasses,
   Heart,
+  History,
+  Hourglass,
   Laugh,
+  Leaf,
+  Lock,
   Moon,
+  Mountain,
+  Orbit,
   Rocket,
-  Search,
+  Shuffle,
+  Smile,
   Sofa,
   Sparkles,
   Timer,
-  Trophy,
   Waves,
+  X,
 } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentType, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { genreLabel } from '../catalogue/genreLabels';
 
 import type { MoodPreset } from '@flixy/shared';
 
 import { Text } from '../../components/Text';
+import { WebModal } from '../../components/WebModal';
 import { useDeckFilters } from '../../features/deck/filterStore';
 import { events } from '../../features/telemetry/events';
 import { FALLBACK_GENRES_PARSED, FALLBACK_STREAMING_SERVICES } from '../../lib/fallbackCatalogue';
@@ -27,32 +43,36 @@ import { colors, fonts } from '../../theme/tokens';
 import { useUserPreferences } from '../onboarding/hooks';
 import { useProfile } from '../profile/hooks';
 
+type IconType = ComponentType<{ size?: number; strokeWidth?: number; color?: string }>;
+
+// Mood: hazir "tarif" (tek dokunusla tur + sure + his). Vibe'lardan farkli ikonlar kullanilir.
 const MOODS = [
   { id: 'feel_good', label: 'Quick laugh', Icon: Laugh },
-  { id: 'edge_of_seat', label: 'Edge of seat', Icon: Search },
+  { id: 'edge_of_seat', label: 'Edge of seat', Icon: Eye },
   { id: 'cozy', label: 'Comfort watch', Icon: Sofa },
   { id: 'mind_bender', label: 'Mind bender', Icon: Brain },
   { id: 'short_pick', label: 'Short pick', Icon: Timer },
-  { id: 'classic', label: 'Classic', Icon: Trophy },
+  { id: 'classic', label: 'Classic', Icon: Film },
   { id: 'dark', label: 'Dark', Icon: Moon },
   { id: 'romantic', label: 'Romantic', Icon: Heart },
   { id: 'epic', label: 'Epic', Icon: Rocket },
   { id: 'chill', label: 'Chill', Icon: Waves },
 ] as const;
 
+// Vibe: ince ayar (birden fazla secilebilir). Her birinin kendine ozgu ikonu var.
 const VIBES = [
-  { id: 'feel_good', label: 'Feel good', Icon: Sparkles },
-  { id: 'dark', label: 'Dark', Icon: Moon },
-  { id: 'wholesome', label: 'Wholesome', Icon: Heart },
+  { id: 'feel_good', label: 'Feel good', Icon: Smile },
+  { id: 'dark', label: 'Dark', Icon: Ghost },
+  { id: 'wholesome', label: 'Wholesome', Icon: Leaf },
   { id: 'intense', label: 'Intense', Icon: Flame },
-  { id: 'slow_burn', label: 'Slow burn', Icon: Timer },
-  { id: 'mind_bending', label: 'Mind bending', Icon: Brain },
-  { id: 'nostalgic', label: 'Nostalgic', Icon: Trophy },
-  { id: 'epic', label: 'Epic', Icon: Rocket },
-  { id: 'offbeat', label: 'Offbeat', Icon: Waves },
-  { id: 'emotional', label: 'Emotional', Icon: Heart },
-  { id: 'funny', label: 'Funny', Icon: Laugh },
-  { id: 'surreal', label: 'Surreal', Icon: Rocket },
+  { id: 'slow_burn', label: 'Slow burn', Icon: Hourglass },
+  { id: 'mind_bending', label: 'Mind bending', Icon: Orbit },
+  { id: 'nostalgic', label: 'Nostalgic', Icon: History },
+  { id: 'epic', label: 'Epic', Icon: Mountain },
+  { id: 'offbeat', label: 'Offbeat', Icon: Shuffle },
+  { id: 'emotional', label: 'Emotional', Icon: Drama },
+  { id: 'funny', label: 'Funny', Icon: Sparkles },
+  { id: 'surreal', label: 'Surreal', Icon: Glasses },
 ] as const;
 
 const TYPES = ['Movies', 'Series'] as const;
@@ -70,17 +90,20 @@ const RUNTIME_RANGES = [
   { key: 'long', label: 'Over 150 min', min: 151, max: null },
 ] as const;
 
-const YEAR_RANGES = [
-  { key: 'any', label: 'Any year', min: null, max: null },
-  { key: 'thisYear', label: 'This year', min: new Date().getFullYear(), max: null },
-  { key: 'last5', label: 'Last 5 years', min: new Date().getFullYear() - 4, max: null },
-  { key: 'y2020s', label: '2020s', min: 2020, max: null },
-  { key: 'y2010s', label: '2010s', min: 2010, max: 2019 },
-  { key: 'y2000s', label: '2000s', min: 2000, max: 2009 },
-  { key: 'y1990s', label: '1990s', min: 1990, max: 1999 },
-  { key: 'y1980s', label: '1980s', min: 1980, max: 1989 },
-  { key: 'classics', label: 'Classics', min: null, max: 1979 },
-] as const;
+// Yil sabitleri modul yuklenirken degil, bilesen icinde hesaplanir (uzun omurlu PWA).
+function buildYearRanges(year: number) {
+  return [
+    { key: 'any', label: 'Any year', min: null, max: null },
+    { key: 'thisYear', label: 'This year', min: year, max: null },
+    { key: 'last5', label: 'Last 5 years', min: year - 4, max: null },
+    { key: 'y2020s', label: '2020s', min: 2020, max: null },
+    { key: 'y2010s', label: '2010s', min: 2010, max: 2019 },
+    { key: 'y2000s', label: '2000s', min: 2000, max: 2009 },
+    { key: 'y1990s', label: '1990s', min: 1990, max: 1999 },
+    { key: 'y1980s', label: '1980s', min: 1980, max: 1989 },
+    { key: 'classics', label: 'Classics', min: null, max: 1979 },
+  ] as const;
+}
 
 const COUNTRIES = [
   { id: 'US', label: 'filters.countries.US' },
@@ -97,6 +120,47 @@ const COUNTRIES = [
   { id: 'MX', label: 'filters.countries.MX' },
 ] as const;
 
+const SHEET_MAX_WIDTH = 720;
+const LABEL_COLOR = 'rgba(245,245,240,0.6)';
+
+function toggleInSet(current: Set<string>, id: string): Set<string> {
+  const next = new Set(current);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
+
+function withoutId(current: Set<string>, id: string): Set<string> {
+  if (!current.has(id)) return current;
+  const next = new Set(current);
+  next.delete(id);
+  return next;
+}
+
+/** Secili kume taban (profil tercihleri) ile ayniysa null; degilse dizi. */
+function diffList(selected: Set<string>, base: readonly string[] | null | undefined) {
+  const baseSet = new Set(base ?? []);
+  if (selected.size === baseSet.size && Array.from(selected).every((id) => baseSet.has(id))) {
+    return null;
+  }
+  return Array.from(selected);
+}
+
+// "See Premium" kapatir; taslak kaybolmasin diye modul seviyesinde kisa sure saklanir (DECK-08).
+type SheetDraft = {
+  at: number;
+  forYou: boolean;
+  types: Set<string>;
+  services: Set<string>;
+  genres: Set<string>;
+  excludedGenres: Set<string>;
+  languages: Set<string>;
+  excludedLanguages: Set<string>;
+  runtimeRange: string;
+};
+const DRAFT_TTL_MS = 10 * 60 * 1000;
+let pendingDraft: SheetDraft | null = null;
+
 export function FilterSheet({
   visible,
   onClose,
@@ -108,7 +172,8 @@ export function FilterSheet({
   advancedAllowed?: boolean;
   onAdvancedBlocked?: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const insets = useSafeAreaInsets();
   const {
     forYou,
     mood,
@@ -126,7 +191,6 @@ export function FilterSheet({
     maxRuntime,
     blindDate,
     apply: applyFilters,
-    reset,
   } = useDeckFilters();
 
   const { data: prefs } = useUserPreferences();
@@ -155,15 +219,26 @@ export function FilterSheet({
   const [runtimeRange, setRuntimeRange] = useState<string>(
     () => `${minRuntime ?? ''}:${maxRuntime ?? ''}`,
   );
+  const [premiumNote, setPremiumNote] = useState(false);
+  // Sheet ilk acilisa kadar agac olusturulmaz (60+ chip); sonra kapaninca da kalir.
+  const [everOpened, setEverOpened] = useState(visible);
   const openHydratedRef = useRef(false);
+
+  useEffect(() => {
+    if (visible) setEverOpened(true);
+  }, [visible]);
 
   useEffect(() => {
     if (!visible) {
       openHydratedRef.current = false;
+      setPremiumNote(false);
       return;
     }
     if (openHydratedRef.current) return;
     if (!prefs && serviceIds == null && genres == null) return;
+
+    const draft = pendingDraft && Date.now() - pendingDraft.at < DRAFT_TTL_MS ? pendingDraft : null;
+    pendingDraft = null;
 
     setSelMood(mood);
     setSelVibes(new Set(vibes ?? []));
@@ -185,6 +260,17 @@ export function FilterSheet({
     setSelLanguages(new Set(languages ?? prefs?.preferred_languages ?? []));
     setSelExcludedLanguages(new Set(excludedLanguages ?? prefs?.excluded_languages ?? []));
     setRuntimeRange(`${minRuntime ?? ''}:${maxRuntime ?? ''}`);
+    if (draft) {
+      // Premium ekranindan donuldu: kaydedilmemis secimler geri gelir.
+      setSelForYou(draft.forYou);
+      setTypes(new Set(draft.types));
+      setSelServices(new Set(draft.services));
+      setSelGenres(new Set(draft.genres));
+      setSelExcludedGenres(new Set(draft.excludedGenres));
+      setSelLanguages(new Set(draft.languages));
+      setSelExcludedLanguages(new Set(draft.excludedLanguages));
+      setRuntimeRange(draft.runtimeRange);
+    }
     openHydratedRef.current = true;
   }, [
     kinds,
@@ -205,83 +291,143 @@ export function FilterSheet({
     visible,
   ]);
 
-  const toggleType = (t: string) => {
-    const next = new Set(types);
-    if (next.has(t)) next.delete(t);
-    else next.add(t);
-    setTypes(next);
-    setSelForYou(false);
-  };
+  // Yil her acilista tazelenir (uzun omurlu PWA).
+  const [currentYear, setCurrentYear] = useState(() => new Date().getFullYear());
+  useEffect(() => {
+    if (visible) setCurrentYear(new Date().getFullYear());
+  }, [visible]);
+  const yearRanges = useMemo(() => buildYearRanges(currentYear), [currentYear]);
 
-  const toggleService = (id: string) => {
-    const next = new Set(selServices);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelServices(next);
-    setSelForYou(false);
-  };
+  const visibleServices = useMemo(
+    () => FALLBACK_STREAMING_SERVICES.filter((s) => s.regions.includes(region)),
+    [region],
+  );
 
-  const toggleGenre = (id: string) => {
-    const next = new Set(selGenres);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelGenres(next);
-    setSelExcludedGenres((current) => {
-      const blocked = new Set(current);
-      blocked.delete(id);
-      return blocked;
-    });
-    setSelForYou(false);
-  };
-
-  const toggleExcludedGenre = (id: string) => {
-    const next = new Set(selExcludedGenres);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelExcludedGenres(next);
-    setSelGenres((current) => {
-      const allowed = new Set(current);
-      allowed.delete(id);
-      return allowed;
-    });
-  };
-
-  const toggleLanguage = (id: string, blocked: boolean) => {
-    const setter = blocked ? setSelExcludedLanguages : setSelLanguages;
-    const next = new Set(blocked ? selExcludedLanguages : selLanguages);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setter(next);
-    const oppositeSetter = blocked ? setSelLanguages : setSelExcludedLanguages;
-    oppositeSetter((current) => {
-      const opposite = new Set(current);
-      opposite.delete(id);
-      return opposite;
-    });
-  };
-
-  const toggleVibe = (id: string) => {
-    if (!advancedAllowed) {
-      onAdvancedBlocked?.();
-      return;
+  // Dil adlari cihaz/uygulama diline gore cevrilir; Intl yoksa Ingilizce etikete dus.
+  const languageNames = useMemo(() => {
+    let display: Intl.DisplayNames | null = null;
+    try {
+      display = new Intl.DisplayNames([i18n.language || 'en'], { type: 'language' });
+    } catch {
+      display = null;
     }
-    const next = new Set(selVibes);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelVibes(next);
-    setSelForYou(false);
+    const out: Record<string, string> = {};
+    for (const language of LANGUAGES) {
+      let name: string | undefined;
+      try {
+        name = display?.of(language.id) ?? undefined;
+      } catch {
+        name = undefined;
+      }
+      out[language.id] = name && name !== language.id ? name : language.label;
+    }
+    return out;
+  }, [i18n.language]);
+
+  const blockAdvanced = useCallback(() => setPremiumNote(true), []);
+
+  // "See Premium": taslagi sakla, sonra paywall'a git (sheet kapanir).
+  const openPremium = () => {
+    pendingDraft = {
+      at: Date.now(),
+      forYou: selForYou,
+      types: new Set(types),
+      services: new Set(selServices),
+      genres: new Set(selGenres),
+      excludedGenres: new Set(selExcludedGenres),
+      languages: new Set(selLanguages),
+      excludedLanguages: new Set(selExcludedLanguages),
+      runtimeRange,
+    };
+    onAdvancedBlocked?.();
   };
 
-  const selectCountry = (id: string) => {
-    if (!advancedAllowed) {
-      onAdvancedBlocked?.();
-      return;
-    }
-    setSelCountry((prev) => (prev === id ? null : id));
+  const toggleType = useCallback((id: string) => {
+    setTypes((cur) => toggleInSet(cur, id));
     setSelForYou(false);
-  };
+  }, []);
+
+  const toggleService = useCallback((id: string) => {
+    setSelServices((cur) => toggleInSet(cur, id));
+    setSelForYou(false);
+  }, []);
+
+  const toggleGenre = useCallback((id: string) => {
+    setSelGenres((cur) => toggleInSet(cur, id));
+    setSelExcludedGenres((cur) => withoutId(cur, id));
+    setSelForYou(false);
+  }, []);
+
+  const toggleExcludedGenre = useCallback((id: string) => {
+    setSelExcludedGenres((cur) => toggleInSet(cur, id));
+    setSelGenres((cur) => withoutId(cur, id));
+  }, []);
+
+  const toggleLanguage = useCallback((id: string) => {
+    setSelLanguages((cur) => toggleInSet(cur, id));
+    setSelExcludedLanguages((cur) => withoutId(cur, id));
+  }, []);
+
+  const toggleExcludedLanguage = useCallback((id: string) => {
+    setSelExcludedLanguages((cur) => toggleInSet(cur, id));
+    setSelLanguages((cur) => withoutId(cur, id));
+  }, []);
+
+  const toggleVibe = useCallback(
+    (id: string) => {
+      if (!advancedAllowed) {
+        blockAdvanced();
+        return;
+      }
+      setSelVibes((cur) => toggleInSet(cur, id));
+      setSelForYou(false);
+    },
+    [advancedAllowed, blockAdvanced],
+  );
+
+  const selectMood = useCallback(
+    (id: string) => {
+      if (!advancedAllowed) {
+        blockAdvanced();
+        return;
+      }
+      setSelMood((prev) => (prev === id ? null : id));
+      setSelForYou(false);
+    },
+    [advancedAllowed, blockAdvanced],
+  );
+
+  const selectCountry = useCallback(
+    (id: string) => {
+      if (!advancedAllowed) {
+        blockAdvanced();
+        return;
+      }
+      setSelCountry((prev) => (prev === id ? null : id));
+      setSelForYou(false);
+    },
+    [advancedAllowed, blockAdvanced],
+  );
+
+  const selectYear = useCallback(
+    (id: string) => {
+      if (!advancedAllowed) {
+        blockAdvanced();
+        return;
+      }
+      setYearRange(id);
+      setSelForYou(false);
+    },
+    [advancedAllowed, blockAdvanced],
+  );
+
+  const selectRuntime = useCallback((id: string) => {
+    setRuntimeRange(id);
+    setSelForYou(false);
+  }, []);
 
   const apply = () => {
+    pendingDraft = null;
     const moodMatch = MOODS.find((m) => m.id === selMood);
     const nextMood: MoodPreset | null = moodMatch ? moodMatch.id : null;
     const knownVibes = VIBES.filter((v) => selVibes.has(v.id)).map((v) => v.id);
@@ -289,12 +435,13 @@ export function FilterSheet({
     const wantsMovies = types.has('Movies');
     const wantsSeries = types.has('Series');
 
-    const selectedYear = YEAR_RANGES.find(
+    const selectedYear = yearRanges.find(
       (range) => `${range.min ?? ''}:${range.max ?? ''}` === yearRange,
     );
     const selectedRuntime = RUNTIME_RANGES.find(
       (range) => `${range.min ?? ''}:${range.max ?? ''}` === runtimeRange,
     );
+    // Sadece profil tercihlerinden farkli alanlari yaz; esitse null (Ayarlar'daki degisim akmaya devam eder).
     applyFilters({
       forYou: selForYou,
       mood: nextMood,
@@ -306,11 +453,11 @@ export function FilterSheet({
       ],
       minYear: selectedYear?.min ?? null,
       maxYear: selectedYear?.max ?? null,
-      serviceIds: Array.from(selServices),
-      genres: Array.from(selGenres),
-      excludedGenres: Array.from(selExcludedGenres),
-      languages: Array.from(selLanguages),
-      excludedLanguages: Array.from(selExcludedLanguages),
+      serviceIds: diffList(selServices, prefs?.selected_services),
+      genres: diffList(selGenres, prefs?.selected_genres),
+      excludedGenres: diffList(selExcludedGenres, prefs?.excluded_genres),
+      languages: diffList(selLanguages, prefs?.preferred_languages),
+      excludedLanguages: diffList(selExcludedLanguages, prefs?.excluded_languages),
       minRuntime: selectedRuntime?.min ?? null,
       maxRuntime: selectedRuntime?.max ?? null,
       blindDate,
@@ -329,8 +476,8 @@ export function FilterSheet({
     onClose();
   };
 
-  const resetFilters = () => {
-    reset();
+  // Reset sadece taslagi sifirlar; sheet acik kalir, kaydetmek icin Apply gerekir.
+  const resetDraft = () => {
     setSelForYou(true);
     setSelMood(null);
     setSelVibes(new Set());
@@ -343,676 +490,611 @@ export function FilterSheet({
     setSelLanguages(new Set(prefs?.preferred_languages ?? []));
     setSelExcludedLanguages(new Set(prefs?.excluded_languages ?? []));
     setRuntimeRange(':');
-    events.filterApplied({
-      forYou: true,
-      mood: null,
-      vibes: null,
-      country: null,
-      kinds: ['movie', 'tv'],
-      minYear: null,
-      maxYear: null,
-    });
-    onClose();
+    setPremiumNote(false);
   };
 
+  const activeCount =
+    (selMood ? 1 : 0) +
+    selVibes.size +
+    (selCountry ? 1 : 0) +
+    (yearRange !== ':' ? 1 : 0) +
+    (runtimeRange !== ':' ? 1 : 0) +
+    // Profil tercihleriyle ayni olan gruplar "filtre" sayilmaz.
+    (diffList(selServices, prefs?.selected_services) ? 1 : 0) +
+    (diffList(selGenres, prefs?.selected_genres) ? 1 : 0) +
+    (diffList(selExcludedGenres, prefs?.excluded_genres) ? 1 : 0) +
+    (diffList(selLanguages, prefs?.preferred_languages) ? 1 : 0) +
+    (diffList(selExcludedLanguages, prefs?.excluded_languages) ? 1 : 0);
+
+  const noType = types.size === 0;
+  const locked = !advancedAllowed;
+
+  if (!everOpened) return null;
+
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)' }} />
-      <View
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: '#101010',
-          borderWidth: 1,
-          borderColor: 'rgba(255,77,28,0.12)',
-          borderTopLeftRadius: 22,
-          borderTopRightRadius: 22,
-          paddingHorizontal: 16,
-          paddingBottom: 34,
-          maxHeight: '85%',
-        }}
-      >
-        {/* Handle */}
-        <View
+    <WebModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={t('filters.close', 'Close filters')}
           style={{
-            alignSelf: 'center',
-            width: 34,
-            height: 4,
-            borderRadius: 2,
-            backgroundColor: 'rgba(255,255,255,0.18)',
-            marginTop: 10,
-            marginBottom: 0,
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0,0,0,0.7)',
           }}
         />
-
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 20 }}
+        <View
+          accessibilityViewIsModal
+          style={{
+            width: '100%',
+            maxWidth: SHEET_MAX_WIDTH,
+            alignSelf: 'center',
+            backgroundColor: '#101010',
+            borderWidth: 1,
+            borderColor: 'rgba(255,77,28,0.12)',
+            borderTopLeftRadius: 22,
+            borderTopRightRadius: 22,
+            paddingHorizontal: 16,
+            maxHeight: '85%',
+          }}
         >
-          <Text
+          {/* Handle */}
+          <View
             style={{
-              fontFamily: fonts.display,
-              fontSize: 21,
-              color: colors.text,
-              paddingTop: 18,
-              paddingBottom: 14,
+              alignSelf: 'center',
+              width: 34,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: 'rgba(255,255,255,0.18)',
+              marginTop: 10,
             }}
-          >
-            {t('filters.sheetTitle', 'What are you in the mood for?')}
-          </Text>
+          />
 
-          <SectionLabel>{t('filters.sectionForYou', 'For you')}</SectionLabel>
-          <Pressable
-            testID="filter-for-you"
-            accessibilityRole="button"
-            accessibilityState={{ selected: selForYou }}
-            onPress={() => setSelForYou(!selForYou)}
-            style={{
-              width: '100%',
-              minHeight: 48,
-              borderRadius: 14,
-              borderWidth: 1,
-              borderColor: selForYou ? colors.accentBorder : colors.border,
-              backgroundColor: selForYou ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 9,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              marginBottom: 18,
-            }}
-          >
-            <Sparkles
-              size={18}
-              strokeWidth={2.2}
-              color={selForYou ? colors.accent : 'rgba(245,245,240,0.55)'}
-            />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text
-                style={{
-                  fontSize: 14,
-                  fontFamily: fonts.bodySemi,
-                  color: selForYou ? colors.text : colors.textMuted,
-                }}
-              >
-                {t('filters.forYouLabel', 'For You')}
-              </Text>
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontFamily: fonts.body,
-                  color: colors.textMuted,
-                }}
-              >
-                {t('filters.forYouHint', 'Uses your swipes, saves, and taste to pick for you.')}
-              </Text>
-            </View>
-          </Pressable>
-
-          <SectionLabel>{t('filters.sectionMood', 'Mood presets')}</SectionLabel>
+          {/* Header */}
           <View
             style={{
               flexDirection: 'row',
-              flexWrap: 'wrap',
+              alignItems: 'center',
               gap: 8,
-              marginBottom: 18,
-            }}
-          >
-            {MOODS.map((m) => {
-              const isOn = selMood === m.id;
-              const Icon = m.Icon;
-              return (
-                <Pressable
-                  key={m.id}
-                  testID={`filter-mood-${m.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => {
-                    if (!advancedAllowed) {
-                      onAdvancedBlocked?.();
-                      return;
-                    }
-                    setSelMood(isOn ? null : m.id);
-                    setSelForYou(false);
-                  }}
-                  style={{
-                    width: '48%',
-                    height: 44,
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 7,
-                    paddingHorizontal: 11,
-                  }}
-                >
-                  <Icon
-                    size={16}
-                    strokeWidth={2.2}
-                    color={isOn ? colors.accent : 'rgba(245,245,240,0.45)'}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {t(`filters.moods.${m.id}`, m.label)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionVibes', 'Vibes')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {VIBES.map((v) => {
-              const isOn = selVibes.has(v.id);
-              const Icon = v.Icon;
-              return (
-                <Pressable
-                  key={v.id}
-                  testID={`filter-vibe-${v.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => toggleVibe(v.id)}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 12,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <Icon
-                    size={13}
-                    strokeWidth={2.2}
-                    color={isOn ? colors.accent : 'rgba(245,245,240,0.45)'}
-                  />
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {t(`filters.vibes.${v.id}`, v.label)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionCountry', 'Country')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {COUNTRIES.map((c) => {
-              const isOn = selCountry === c.id;
-              return (
-                <Pressable
-                  key={c.id}
-                  testID={`filter-country-${c.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => selectCountry(c.id)}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 13,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {t(c.label, c.id)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionType', 'Content type')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {TYPES.map((t_) => {
-              const isOn = types.has(t_);
-              return (
-                <Pressable
-                  key={t_}
-                  testID={`filter-type-${t_.toLowerCase()}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => toggleType(t_)}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 13,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {t(TYPE_I18N[t_], t_)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionServices', 'Streaming services')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {FALLBACK_STREAMING_SERVICES.filter((s) => s.regions.includes(region)).map((s) => {
-              const isOn = selServices.has(s.id);
-              return (
-                <Pressable
-                  key={s.id}
-                  testID={`filter-service-${s.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => toggleService(s.id)}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 12,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {s.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionGenres', 'Preferred genres')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {FALLBACK_GENRES_PARSED.map((g) => {
-              const isOn = selGenres.has(g.id);
-              const label = t(`genres.${g.id}`, g.id.replace(/_/g, ' '));
-              return (
-                <Pressable
-                  key={g.id}
-                  testID={`filter-genre-${g.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => toggleGenre(g.id)}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 12,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                      textTransform: 'capitalize',
-                    }}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionHiddenGenres', 'Never show genres')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {FALLBACK_GENRES_PARSED.map((g) => {
-              const isOn = selExcludedGenres.has(g.id);
-              const label = t(`genres.${g.id}`, g.id.replace(/_/g, ' '));
-              return (
-                <Pressable
-                  key={g.id}
-                  testID={`filter-excluded-genre-${g.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => toggleExcludedGenre(g.id)}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 12,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? 'rgba(244,91,91,0.65)' : colors.border,
-                    backgroundColor: isOn ? 'rgba(244,91,91,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                      textTransform: 'capitalize',
-                    }}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionLanguages', 'Original language')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {LANGUAGES.map((language) => {
-              const isOn = selLanguages.has(language.id);
-              return (
-                <Pressable
-                  key={language.id}
-                  testID={`filter-language-${language.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => toggleLanguage(language.id, false)}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 12,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {language.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionHiddenLanguages', 'Never show languages')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {LANGUAGES.map((language) => {
-              const isOn = selExcludedLanguages.has(language.id);
-              return (
-                <Pressable
-                  key={language.id}
-                  testID={`filter-excluded-language-${language.id}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => toggleLanguage(language.id, true)}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 12,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? 'rgba(244,91,91,0.65)' : colors.border,
-                    backgroundColor: isOn ? 'rgba(244,91,91,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {language.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionYears', 'Release window')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {YEAR_RANGES.map((range) => {
-              const id = `${range.min ?? ''}:${range.max ?? ''}`;
-              const isOn = yearRange === id;
-              return (
-                <Pressable
-                  key={range.label}
-                  testID={`filter-year-${range.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => {
-                    if (!advancedAllowed) {
-                      onAdvancedBlocked?.();
-                      return;
-                    }
-                    setYearRange(id);
-                    setSelForYou(false);
-                  }}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 13,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {t(`filters.yearRanges.${range.key}`, range.label)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <SectionLabel>{t('filters.sectionRuntime', 'Runtime')}</SectionLabel>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: 7,
-              marginBottom: 18,
-            }}
-          >
-            {RUNTIME_RANGES.map((range) => {
-              const id = `${range.min ?? ''}:${range.max ?? ''}`;
-              const isOn = runtimeRange === id;
-              return (
-                <Pressable
-                  key={range.key}
-                  testID={`filter-runtime-${range.key}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isOn }}
-                  onPress={() => {
-                    setRuntimeRange(id);
-                    setSelForYou(false);
-                  }}
-                  style={{
-                    height: 32,
-                    paddingHorizontal: 13,
-                    borderRadius: 11,
-                    borderWidth: 1,
-                    borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontFamily: fonts.bodyMedium,
-                      color: isOn ? colors.text : colors.textMuted,
-                    }}
-                  >
-                    {range.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <Pressable
-            onPress={apply}
-            testID="filter-apply-button"
-            accessibilityRole="button"
-            disabled={types.size === 0}
-            style={{
-              width: '100%',
-              height: 50,
-              backgroundColor: colors.accent,
-              borderRadius: 13,
-              alignItems: 'center',
-              justifyContent: 'center',
-              opacity: types.size === 0 ? 0.35 : 1,
+              paddingTop: 12,
+              paddingBottom: 10,
             }}
           >
             <Text
+              accessibilityRole="header"
               style={{
-                fontFamily: fonts.bodySemi,
-                fontSize: 15,
-                color: colors.onAccent,
+                flex: 1,
+                fontFamily: fonts.display,
+                fontSize: 21,
+                color: colors.text,
               }}
             >
-              {t('filters.applyButton', 'Apply filters')}
+              {t('filters.sheetTitle', 'What are you in the mood for?')}
             </Text>
-          </Pressable>
-          <Pressable
-            onPress={resetFilters}
-            testID="filter-reset-button"
-            accessibilityRole="button"
+            <Pressable
+              testID="filter-close-button"
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel={t('filters.close', 'Close filters')}
+              hitSlop={6}
+              style={{
+                width: 44,
+                height: 44,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 22,
+              }}
+            >
+              <X size={20} strokeWidth={2.2} color={colors.textMuted} />
+            </Pressable>
+          </View>
+
+          {/* Banner scroll disinda: kullanici nerede olursa olsun gorunur */}
+          {locked && premiumNote ? (
+            <View
+              accessibilityLiveRegion="polite"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: colors.accentBorder,
+                backgroundColor: 'rgba(255,77,28,0.10)',
+                padding: 12,
+                marginBottom: 10,
+              }}
+            >
+              <Lock size={16} strokeWidth={2.2} color={colors.accent} />
+              <Text
+                style={{
+                  flex: 1,
+                  fontSize: 12,
+                  fontFamily: fonts.body,
+                  color: colors.text,
+                }}
+              >
+                {t(
+                  'filters.premiumNote',
+                  'Mood, vibes, country and release window are Premium filters.',
+                )}
+              </Text>
+              <Pressable
+                testID="filter-premium-cta"
+                accessibilityRole="button"
+                onPress={openPremium}
+                hitSlop={6}
+                style={{
+                  minHeight: 36,
+                  paddingHorizontal: 12,
+                  borderRadius: 10,
+                  backgroundColor: colors.accent,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontFamily: fonts.bodySemi, color: colors.onAccent }}>
+                  {t('filters.premiumCta', 'See Premium')}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          <ScrollView
+            style={{ flexShrink: 1 }}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 12 }}
+          >
+            <SectionLabel>{t('filters.sectionForYou', 'For you')}</SectionLabel>
+            <Pressable
+              testID="filter-for-you"
+              accessibilityRole="button"
+              accessibilityState={{ selected: selForYou }}
+              onPress={() => setSelForYou(!selForYou)}
+              style={{
+                width: '100%',
+                minHeight: 48,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: selForYou ? colors.accentBorder : colors.border,
+                backgroundColor: selForYou ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 9,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                marginBottom: selForYou && (selVibes.size > 0 || selCountry) ? 8 : 18,
+              }}
+            >
+              <Sparkles
+                size={18}
+                strokeWidth={2.2}
+                color={selForYou ? colors.accent : 'rgba(245,245,240,0.55)'}
+              />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text
+                  style={{
+                    fontSize: 14,
+                    fontFamily: fonts.bodySemi,
+                    color: selForYou ? colors.text : colors.textMuted,
+                  }}
+                >
+                  {t('filters.forYouLabel', 'For You')}
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontFamily: fonts.body,
+                    color: colors.textMuted,
+                  }}
+                >
+                  {t('filters.forYouHint', 'Uses your swipes, saves, and taste to pick for you.')}
+                </Text>
+              </View>
+              {selForYou ? <Check size={16} strokeWidth={2.6} color={colors.accent} /> : null}
+            </Pressable>
+            {selForYou && (selVibes.size > 0 || selCountry) ? (
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontFamily: fonts.body,
+                  color: colors.textMuted,
+                  marginBottom: 18,
+                }}
+              >
+                {t(
+                  'filters.forYouIgnores',
+                  'For You ignores your vibes and country. Turn it off to use them.',
+                )}
+              </Text>
+            ) : null}
+
+            <SectionLabel
+              hint={t(
+                'filters.sectionMoodHint',
+                'Quick recipes: one tap sets the genre, length and feel.',
+              )}
+            >
+              {t('filters.sectionMood', 'Mood presets')}
+            </SectionLabel>
+            <View style={chipGroupStyle}>
+              {MOODS.map((m) => (
+                <Chip
+                  key={m.id}
+                  id={m.id}
+                  testID={`filter-mood-${m.id}`}
+                  label={t(`filters.moods.${m.id}`, m.label)}
+                  selected={selMood === m.id}
+                  onPress={selectMood}
+                  Icon={m.Icon}
+                  locked={locked}
+                  wide
+                />
+              ))}
+            </View>
+
+            <SectionLabel
+              hint={t('filters.sectionVibesHint', 'Fine-tune the feel. Pick as many as you like.')}
+            >
+              {t('filters.sectionVibes', 'Vibes')}
+            </SectionLabel>
+            <View style={chipGroupStyle}>
+              {VIBES.map((v) => (
+                <Chip
+                  key={v.id}
+                  id={v.id}
+                  testID={`filter-vibe-${v.id}`}
+                  label={t(`filters.vibes.${v.id}`, v.label)}
+                  selected={selVibes.has(v.id)}
+                  onPress={toggleVibe}
+                  Icon={v.Icon}
+                  locked={locked}
+                />
+              ))}
+            </View>
+
+            <SectionLabel>{t('filters.sectionCountry', 'Country')}</SectionLabel>
+            <View style={chipGroupStyle}>
+              {COUNTRIES.map((c) => (
+                <Chip
+                  key={c.id}
+                  id={c.id}
+                  testID={`filter-country-${c.id}`}
+                  label={t(c.label, c.id)}
+                  selected={selCountry === c.id}
+                  onPress={selectCountry}
+                  locked={locked}
+                />
+              ))}
+            </View>
+
+            <SectionLabel>{t('filters.sectionType', 'Content type')}</SectionLabel>
+            <View style={chipGroupStyle}>
+              {TYPES.map((type) => (
+                <Chip
+                  key={type}
+                  id={type}
+                  testID={`filter-type-${type.toLowerCase()}`}
+                  label={t(TYPE_I18N[type], type)}
+                  selected={types.has(type)}
+                  onPress={toggleType}
+                />
+              ))}
+            </View>
+
+            <SectionLabel>{t('filters.sectionServices', 'Streaming services')}</SectionLabel>
+            <View style={chipGroupStyle}>
+              {visibleServices.map((s) => (
+                <Chip
+                  key={s.id}
+                  id={s.id}
+                  testID={`filter-service-${s.id}`}
+                  label={s.name}
+                  selected={selServices.has(s.id)}
+                  onPress={toggleService}
+                />
+              ))}
+            </View>
+
+            <SectionLabel>{t('filters.sectionGenres', 'Preferred genres')}</SectionLabel>
+            <View style={chipGroupStyle}>
+              {FALLBACK_GENRES_PARSED.map((g) => (
+                <Chip
+                  key={g.id}
+                  id={g.id}
+                  testID={`filter-genre-${g.id}`}
+                  label={genreLabel(t, g.id)}
+                  selected={selGenres.has(g.id)}
+                  onPress={toggleGenre}
+                  capitalize
+                />
+              ))}
+            </View>
+
+            <SectionLabel>{t('filters.sectionHiddenGenres', 'Never show genres')}</SectionLabel>
+            <View style={chipGroupStyle}>
+              {FALLBACK_GENRES_PARSED.map((g) => (
+                <Chip
+                  key={g.id}
+                  id={g.id}
+                  testID={`filter-excluded-genre-${g.id}`}
+                  label={genreLabel(t, g.id)}
+                  selected={selExcludedGenres.has(g.id)}
+                  onPress={toggleExcludedGenre}
+                  danger
+                  capitalize
+                />
+              ))}
+            </View>
+
+            <SectionLabel>{t('filters.sectionLanguages', 'Original language')}</SectionLabel>
+            <View style={chipGroupStyle}>
+              {LANGUAGES.map((language) => (
+                <Chip
+                  key={language.id}
+                  id={language.id}
+                  testID={`filter-language-${language.id}`}
+                  label={languageNames[language.id] ?? language.label}
+                  selected={selLanguages.has(language.id)}
+                  onPress={toggleLanguage}
+                />
+              ))}
+            </View>
+
+            <SectionLabel>
+              {t('filters.sectionHiddenLanguages', 'Never show languages')}
+            </SectionLabel>
+            <View style={chipGroupStyle}>
+              {LANGUAGES.map((language) => (
+                <Chip
+                  key={language.id}
+                  id={language.id}
+                  testID={`filter-excluded-language-${language.id}`}
+                  label={languageNames[language.id] ?? language.label}
+                  selected={selExcludedLanguages.has(language.id)}
+                  onPress={toggleExcludedLanguage}
+                  danger
+                />
+              ))}
+            </View>
+
+            <SectionLabel>{t('filters.sectionYears', 'Release window')}</SectionLabel>
+            <View style={chipGroupStyle}>
+              {yearRanges.map((range) => {
+                const id = `${range.min ?? ''}:${range.max ?? ''}`;
+                return (
+                  <Chip
+                    key={range.key}
+                    id={id}
+                    testID={`filter-year-${range.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                    label={t(`filters.yearRanges.${range.key}`, range.label)}
+                    selected={yearRange === id}
+                    onPress={selectYear}
+                    locked={locked}
+                  />
+                );
+              })}
+            </View>
+
+            <SectionLabel>{t('filters.sectionRuntime', 'Runtime')}</SectionLabel>
+            <View style={chipGroupStyle}>
+              {RUNTIME_RANGES.map((range) => {
+                const id = `${range.min ?? ''}:${range.max ?? ''}`;
+                return (
+                  <Chip
+                    key={range.key}
+                    id={id}
+                    testID={`filter-runtime-${range.key}`}
+                    label={t(`filters.runtimeRanges.${range.key}`, range.label)}
+                    selected={runtimeRange === id}
+                    onPress={selectRuntime}
+                  />
+                );
+              })}
+            </View>
+          </ScrollView>
+
+          {/* Sticky footer: Apply her zaman gorunur */}
+          <View
             style={{
-              width: '100%',
-              height: 44,
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginTop: 8,
+              paddingTop: 10,
+              paddingBottom: Math.max(insets.bottom, 16),
+              borderTopWidth: 1,
+              borderTopColor: 'rgba(245,245,240,0.08)',
+              gap: 6,
             }}
           >
-            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: colors.textMuted }}>
-              {t('filters.resetButton', 'Reset filters')}
-            </Text>
-          </Pressable>
-        </ScrollView>
+            {noType ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={{
+                  fontSize: 12,
+                  fontFamily: fonts.body,
+                  color: colors.textMuted,
+                  textAlign: 'center',
+                }}
+              >
+                {t('filters.pickOneType', 'Pick at least one content type to continue.')}
+              </Text>
+            ) : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Pressable
+                onPress={resetDraft}
+                testID="filter-reset-button"
+                accessibilityRole="button"
+                accessibilityLabel={t('filters.resetButton', 'Reset filters')}
+                style={({ pressed }) => ({
+                  height: 50,
+                  paddingHorizontal: 14,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: 13,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+              >
+                <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: colors.textMuted }}>
+                  {t('filters.resetButton', 'Reset filters')}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={apply}
+                testID="filter-apply-button"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  activeCount > 0
+                    ? t('filters.applyWithCount', 'Apply filters ({{count}})', {
+                        count: activeCount,
+                      })
+                    : t('filters.applyButton', 'Apply filters')
+                }
+                accessibilityState={{ disabled: noType }}
+                disabled={noType}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  height: 50,
+                  backgroundColor: colors.accent,
+                  borderRadius: 13,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: noType ? 0.35 : pressed ? 0.85 : 1,
+                })}
+              >
+                <Text
+                  style={{
+                    fontFamily: fonts.bodySemi,
+                    fontSize: 15,
+                    color: colors.onAccent,
+                  }}
+                >
+                  {activeCount > 0
+                    ? t('filters.applyWithCount', 'Apply filters ({{count}})', {
+                        count: activeCount,
+                      })
+                    : t('filters.applyButton', 'Apply filters')}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
       </View>
-    </Modal>
+    </WebModal>
   );
 }
 
-function SectionLabel({ children }: { children: string }) {
+const chipGroupStyle = {
+  flexDirection: 'row',
+  flexWrap: 'wrap',
+  gap: 8,
+  marginBottom: 18,
+} as const;
+
+type ChipProps = {
+  id: string;
+  testID: string;
+  label: string;
+  selected: boolean;
+  onPress: (id: string) => void;
+  Icon?: IconType;
+  /** Premium kilidi: kilit ikonu gosterir (secili degilse). */
+  locked?: boolean;
+  /** Dislama (kirmizi) varyanti. */
+  danger?: boolean;
+  /** Mood kartlari: iki sutun. */
+  wide?: boolean;
+  capitalize?: boolean;
+};
+
+// memo: bir chip degisince sadece o chip yeniden cizilir (id + paylasilan handler).
+const Chip = memo(function Chip({
+  id,
+  testID,
+  label,
+  selected,
+  onPress,
+  Icon,
+  locked,
+  danger,
+  wide,
+  capitalize,
+}: ChipProps) {
+  const accent = danger ? 'rgba(244,91,91,0.65)' : colors.accentBorder;
+  const fill = danger ? 'rgba(244,91,91,0.14)' : 'rgba(255,77,28,0.14)';
+  const tint = danger ? 'rgb(244,91,91)' : colors.accent;
   return (
-    <Text
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      // Gorsel yukseklik 36; hitSlop ile dokunma alani 44px.
+      hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+      onPress={() => onPress(id)}
       style={{
-        fontSize: 10,
-        fontFamily: fonts.bodySemi,
-        letterSpacing: 1.2,
-        textTransform: 'uppercase',
-        color: 'rgba(245,245,240,0.3)',
-        marginBottom: 10,
+        width: wide ? '48%' : undefined,
+        height: wide ? 44 : 36,
+        paddingHorizontal: wide ? 11 : 12,
+        borderRadius: wide ? 14 : 11,
+        borderWidth: 1,
+        borderColor: selected ? accent : colors.border,
+        backgroundColor: selected ? fill : 'rgba(245,245,240,0.035)',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: wide ? undefined : 'center',
+        gap: 6,
+        opacity: locked && !selected ? 0.75 : 1,
       }}
     >
-      {children}
-    </Text>
+      {Icon ? (
+        <Icon
+          size={wide ? 16 : 14}
+          strokeWidth={2.2}
+          color={selected ? tint : 'rgba(245,245,240,0.45)'}
+        />
+      ) : null}
+      <Text
+        numberOfLines={1}
+        style={{
+          flexShrink: 1,
+          fontSize: wide ? 13 : 12,
+          fontFamily: fonts.bodyMedium,
+          color: selected ? colors.text : colors.textMuted,
+          textTransform: capitalize ? 'capitalize' : undefined,
+        }}
+      >
+        {label}
+      </Text>
+      {selected ? <Check size={13} strokeWidth={2.8} color={tint} /> : null}
+      {locked && !selected ? (
+        <Lock size={11} strokeWidth={2.4} color="rgba(245,245,240,0.5)" />
+      ) : null}
+    </Pressable>
+  );
+});
+
+function SectionLabel({ children, hint }: { children: string; hint?: string }) {
+  return (
+    <View style={{ marginBottom: 10, gap: 3 }}>
+      <Text
+        accessibilityRole="header"
+        style={{
+          fontSize: 12,
+          fontFamily: fonts.bodySemi,
+          letterSpacing: 1.1,
+          textTransform: 'uppercase',
+          color: LABEL_COLOR,
+        }}
+      >
+        {children}
+      </Text>
+      {hint ? (
+        <Text style={{ fontSize: 12, fontFamily: fonts.body, color: colors.textMuted }}>
+          {hint}
+        </Text>
+      ) : null}
+    </View>
   );
 }

@@ -120,6 +120,7 @@ export function ActionButton({
       {showLabel ? (
         <Text
           numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
           style={[
             styles.label,
             { color: isPrimary ? 'rgba(255,77,28,0.86)' : toneStyle.label },
@@ -203,9 +204,9 @@ function resolveBorderColor({
   toneBorder,
 }: {
   isPrimary: boolean;
-  isDisabled?: boolean;
+  isDisabled?: boolean | undefined;
   pressed: boolean;
-  selected?: boolean;
+  selected?: boolean | undefined;
   toneBorder: string;
 }) {
   if (isDisabled) return colors.border;
@@ -223,9 +224,9 @@ function resolveBackgroundColor({
   tonePressedBg,
 }: {
   isPrimary: boolean;
-  isDisabled?: boolean;
+  isDisabled?: boolean | undefined;
   pressed: boolean;
-  selected?: boolean;
+  selected?: boolean | undefined;
   toneBg: string;
   tonePressedBg: string;
 }) {
@@ -240,9 +241,9 @@ const styles = StyleSheet.create({
   base: { alignItems: 'center', justifyContent: 'center' },
   label: {
     fontFamily: fonts.bodySemi,
-    fontSize: 9,
-    lineHeight: 11,
-    letterSpacing: 0.7,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 0.4,
     textAlign: 'center',
     textTransform: 'uppercase',
   },

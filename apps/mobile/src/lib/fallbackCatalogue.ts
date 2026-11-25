@@ -35,7 +35,7 @@ const serviceRows = [
     id: 'hbo_max',
     name: 'Max',
     logoUrl: null,
-    regions: ['US', 'ES', 'DE', 'FR', 'BR'],
+    regions: ['US', 'TR', 'BG', 'ES', 'DE', 'FR', 'BR'],
     displayRank: 40,
   },
   {
@@ -52,6 +52,48 @@ const serviceRows = [
     logoUrl: null,
     regions: ['US', 'TR', 'BG', 'ES', 'DE', 'FR', 'BR'],
     displayRank: 110,
+  },
+  {
+    id: 'paramount',
+    name: 'Paramount+',
+    logoUrl: null,
+    regions: ['US', 'DE', 'FR', 'BR'],
+    displayRank: 70,
+  },
+  {
+    id: 'peacock',
+    name: 'Peacock',
+    logoUrl: null,
+    regions: ['US'],
+    displayRank: 80,
+  },
+  {
+    id: 'exxen',
+    name: 'Exxen',
+    logoUrl: null,
+    regions: ['TR'],
+    displayRank: 100,
+  },
+  {
+    id: 'movistar',
+    name: 'Movistar Plus+',
+    logoUrl: null,
+    regions: ['ES'],
+    displayRank: 120,
+  },
+  {
+    id: 'canal_plus',
+    name: 'Canal+',
+    logoUrl: null,
+    regions: ['FR'],
+    displayRank: 130,
+  },
+  {
+    id: 'globoplay',
+    name: 'Globoplay',
+    logoUrl: null,
+    regions: ['BR'],
+    displayRank: 140,
   },
 ] satisfies StreamingService[];
 
@@ -73,6 +115,9 @@ export const FALLBACK_GENRES = [
   { id: 'romance', displayRank: 130 },
   { id: 'sci_fi', displayRank: 140 },
   { id: 'thriller', displayRank: 150 },
+  { id: 'war', displayRank: 160 },
+  { id: 'western', displayRank: 170 },
+  { id: 'music', displayRank: 180 },
 ] satisfies Genre[];
 
 export const FALLBACK_GENRES_PARSED = FALLBACK_GENRES.map((g) => GenreSchema.parse(g));

@@ -9,12 +9,13 @@
 //   * full     — pulls popular + now_playing/on_the_air per region
 //   * backfill_step — processes one resumable TMDB export backfill step
 
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.104.1';
 
 import { processCatalogueBackfillStep } from '../_shared/catalogue/backfill.ts';
 import { runCatalogueIngestion } from '../_shared/catalogue/ingest.ts';
 import { TmdbClient } from '../_shared/catalogue/tmdbClient.ts';
 import type { CandidateSource, ContentType } from '../_shared/catalogue/types.ts';
+import { isValidCronAuth } from '../_shared/cronAuth.ts';
 
 type IngestMode = 'trending' | 'full' | 'backfill_step';
 
@@ -32,6 +33,7 @@ type RequestBody = {
   maxSeconds?: number;
 };
 
+const LANGUAGE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/;
 const DEFAULT_REGIONS = ['US', 'TR', 'BG', 'ES', 'DE', 'FR', 'BR'];
 const DEFAULT_KINDS: ContentType[] = ['movie', 'tv'];
 const DEFAULT_LIMIT_TRENDING = 20;
@@ -68,7 +70,7 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(500, { ok: false, error: 'cron_secret_unset' });
   }
   const authHeader = req.headers.get('authorization') ?? '';
-  if (authHeader !== `Bearer ${expected}`) {
+  if (!(await isValidCronAuth(authHeader, expected))) {
     return jsonResponse(401, { ok: false, error: 'unauthorized' });
   }
 
@@ -98,7 +100,8 @@ Deno.serve(async (req: Request) => {
         ? DEFAULT_LIMIT_TRENDING
         : DEFAULT_LIMIT_FULL;
   const dryRun = body.dryRun !== false;
-  const language = body.language ?? 'en-US';
+  const language =
+    typeof body.language === 'string' && LANGUAGE_RE.test(body.language) ? body.language : 'en-US';
 
   let supabaseUrl: string;
   let serviceRoleKey: string;
@@ -108,10 +111,8 @@ Deno.serve(async (req: Request) => {
     serviceRoleKey = requireEnv('SUPABASE_SERVICE_ROLE_KEY');
     tmdbBearer = requireEnv('TMDB_BEARER_TOKEN');
   } catch (error) {
-    return jsonResponse(500, {
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    console.error('catalogue-ingest: env setup failed', error);
+    return jsonResponse(500, { ok: false, error: 'internal' });
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
@@ -142,13 +143,12 @@ Deno.serve(async (req: Request) => {
     .single();
 
   if (runError) {
-    return jsonResponse(500, {
-      ok: false,
-      error: `run_log_insert_failed: ${runError.message}`,
-    });
+    console.error('catalogue-ingest: run log insert failed', runError.message);
+    return jsonResponse(500, { ok: false, error: 'internal' });
   }
   if (!runRow?.id) {
-    return jsonResponse(500, { ok: false, error: 'run_log_missing_id' });
+    console.error('catalogue-ingest: run log missing id');
+    return jsonResponse(500, { ok: false, error: 'internal' });
   }
   const runId = runRow.id as string;
 
@@ -234,6 +234,7 @@ Deno.serve(async (req: Request) => {
       .from('catalogue_ingest_runs')
       .update({ error_message: message.slice(0, 500) })
       .eq('id', runId);
-    return jsonResponse(500, { ok: false, runId, error: message });
+    console.error(`catalogue-ingest: run ${runId} failed`, message);
+    return jsonResponse(500, { ok: false, runId, error: 'internal' });
   }
 });

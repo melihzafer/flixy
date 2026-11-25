@@ -9,7 +9,7 @@ export type ListRowTone = 'default' | 'accent' | 'danger';
 
 export type ListRowProps = Omit<PressableProps, 'children' | 'style'> & {
   label: string;
-  value?: string;
+  value?: string | undefined;
   subtitle?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
@@ -54,15 +54,15 @@ export function ListRow({
 
   return (
     <Pressable
-      accessibilityRole={isInteractive ? 'button' : undefined}
+      accessibilityRole={isInteractive ? 'button' : 'none'}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled || !isInteractive}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
         disabled && styles.disabled,
-        pressed && !disabled ? styles.pressed : null,
+        pressed && !disabled && isInteractive ? styles.pressed : null,
         style,
       ]}
       {...rest}

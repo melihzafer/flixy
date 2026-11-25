@@ -1,11 +1,10 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
-import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { type ResetPasswordInput, ResetPasswordInputSchema } from '@flixy/shared';
+import { ResetPasswordInputSchema } from '@flixy/shared';
+import { z } from 'zod';
 
 import { Button } from '../../src/components/Button';
 import { Input } from '../../src/components/Input';
@@ -13,20 +12,27 @@ import { Screen } from '../../src/components/Screen';
 import { Text } from '../../src/components/Text';
 import { useResetPassword } from '../../src/features/auth/hooks';
 import { useAuthRedirect } from '../../src/features/auth/useAuthRedirect';
+import { useZodForm } from '../../src/features/auth/useZodForm';
+import { isSupabaseConfigured } from '../../src/lib/supabase';
 import { colors, fonts } from '../../src/theme/tokens';
+
+// Supabase modunda oturumsuz kullanici sifreyi dogrudan degistiremez; sadece e-posta ister.
+const EmailOnlySchema = z.object({
+  email: z.string().trim().email('Enter a valid email address.'),
+  password: z.string(),
+  confirmPassword: z.string(),
+});
 
 export default function ResetPassword() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const reset = useResetPassword();
-  const {
-    control,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<ResetPasswordInput>({
-    resolver: zodResolver(ResetPasswordInputSchema),
-    defaultValues: { email: '', password: '', confirmPassword: '' },
+  const form = useZodForm(isSupabaseConfigured ? EmailOnlySchema : ResetPasswordInputSchema, {
+    email: '',
+    password: '',
+    confirmPassword: '',
   });
+  const { errors } = form;
 
   useAuthRedirect();
 
@@ -90,62 +96,54 @@ export default function ResetPassword() {
                 maxWidth: 320,
               }}
             >
-              {t('auth.resetPasswordSubtitle')}
+              {isSupabaseConfigured
+                ? t(
+                    'auth.resetPasswordEmailSubtitle',
+                    "Enter your email and we'll send you a link to reset your password.",
+                  )
+                : t('auth.resetPasswordSubtitle')}
             </Text>
           </View>
 
           <View style={{ paddingHorizontal: 20, paddingTop: 24, gap: 14 }}>
-            <Controller
-              control={control}
-              name="email"
-              render={({ field: { onChange, value, onBlur } }) => (
-                <Input
-                  label={t('auth.email')}
-                  placeholder={t('auth.emailPlaceholder')}
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  keyboardType="email-address"
-                  error={errors.email?.message ?? null}
-                />
-              )}
+            <Input
+              label={t('auth.email')}
+              placeholder={t('auth.emailPlaceholder')}
+              value={form.values.email}
+              onChangeText={(v) => form.setValue('email', v)}
+              onBlur={() => form.touch('email')}
+              autoCapitalize="none"
+              textContentType="emailAddress"
+              autoComplete="email"
+              keyboardType="email-address"
+              error={errors.email ?? null}
             />
-            <Controller
-              control={control}
-              name="password"
-              render={({ field: { onChange, value, onBlur } }) => (
+            {isSupabaseConfigured ? null : (
+              <>
                 <Input
                   label={t('auth.newPassword')}
                   placeholder={t('auth.passwordPlaceholder')}
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
+                  value={form.values.password}
+                  onChangeText={(v) => form.setValue('password', v)}
+                  onBlur={() => form.touch('password')}
                   secureTextEntry
-                  autoComplete="password"
+                  autoComplete="new-password"
                   textContentType="newPassword"
-                  error={errors.password?.message ?? null}
+                  error={errors.password ?? null}
                 />
-              )}
-            />
-            <Controller
-              control={control}
-              name="confirmPassword"
-              render={({ field: { onChange, value, onBlur } }) => (
                 <Input
                   label={t('auth.confirmNewPassword')}
                   placeholder={t('auth.passwordPlaceholder')}
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
+                  value={form.values.confirmPassword}
+                  onChangeText={(v) => form.setValue('confirmPassword', v)}
+                  onBlur={() => form.touch('confirmPassword')}
                   secureTextEntry
-                  autoComplete="password"
+                  autoComplete="new-password"
                   textContentType="newPassword"
-                  error={errors.confirmPassword?.message ?? null}
+                  error={errors.confirmPassword ?? null}
                 />
-              )}
-            />
+              </>
+            )}
 
             {reset.isSuccess ? (
               <Text
@@ -156,7 +154,12 @@ export default function ResetPassword() {
                   textAlign: 'center',
                 }}
               >
-                {t('auth.resetPasswordSuccess')}
+                {reset.data === 'email_sent'
+                  ? t(
+                      'auth.resetPasswordNeutralSent',
+                      'If this email has an account, we sent a reset link. Check your inbox.',
+                    )
+                  : t('auth.resetPasswordSuccess')}
               </Text>
             ) : null}
             {reset.isError ? (
@@ -168,7 +171,15 @@ export default function ResetPassword() {
                   textAlign: 'center',
                 }}
               >
-                {(reset.error as Error).message}
+                {isSupabaseConfigured
+                  ? t(
+                      'auth.resetPasswordRequestFailed',
+                      "We couldn't send the reset link. Check your connection and try again.",
+                    )
+                  : t(
+                      'auth.resetPasswordLocalFailed',
+                      "We couldn't reset the password. Check the email and try again.",
+                    )}
               </Text>
             ) : null}
           </View>
@@ -183,11 +194,19 @@ export default function ResetPassword() {
           }}
         >
           <Button
-            label={t('auth.resetPasswordCta')}
+            label={
+              isSupabaseConfigured
+                ? t('auth.resetPasswordSendLink', 'Send reset link')
+                : t('auth.resetPasswordCta')
+            }
             loading={reset.isPending}
-            onPress={handleSubmit((v) =>
+            onPress={form.submit((v) =>
               reset.mutate(v, {
-                onSuccess: () => setTimeout(() => router.replace('/(auth)/sign-in'), 800),
+                onSuccess: (result) => {
+                  // E-posta gonderildiyse kullanici linke tiklayana kadar bu ekranda kalir.
+                  if (result === 'updated')
+                    setTimeout(() => router.replace('/(auth)/sign-in'), 800);
+                },
               }),
             )}
           />

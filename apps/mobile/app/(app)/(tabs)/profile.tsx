@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Pencil, Settings as SettingsIcon } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppHeader } from '../../../src/components/AppHeader';
 import { Button } from '../../../src/components/Button';
@@ -9,6 +9,7 @@ import { SettingsRow } from '../../../src/components/ListRow';
 import { Screen } from '../../../src/components/Screen';
 import { SettingsGroup } from '../../../src/components/SettingsPage';
 import { Text } from '../../../src/components/Text';
+import { confirmSignOut } from '../../../src/features/auth/confirmSignOut';
 import { useSignOut } from '../../../src/features/auth/hooks';
 import { useSession } from '../../../src/features/auth/useSession';
 import { AvatarIcon } from '../../../src/features/profile/avatars';
@@ -50,12 +51,14 @@ export default function ProfileScreen() {
   };
 
   const handleSignOut = () => {
-    events.profileRowTapped('sign_out');
-    signOut.mutate(undefined, {
-      onSuccess: () => {
-        events.signedOut();
-        router.replace(WELCOME_ROUTE);
-      },
+    confirmSignOut(t, isPreviewUser, () => {
+      events.profileRowTapped('sign_out');
+      signOut.mutate(undefined, {
+        onSuccess: () => {
+          events.signedOut();
+          router.replace(WELCOME_ROUTE);
+        },
+      });
     });
   };
 
@@ -194,7 +197,7 @@ export default function ProfileScreen() {
   );
 }
 
-const styles = {
+const styles = StyleSheet.create({
   banner: {
     marginHorizontal: 16,
     marginTop: 12,
@@ -218,15 +221,15 @@ const styles = {
     fontFamily: fonts.body,
   },
   bannerActions: {
-    flexDirection: 'row' as const,
+    flexDirection: 'row',
     gap: 8,
   },
   bannerButton: {
     flex: 1,
   },
   headerWrap: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 14,
     paddingHorizontal: 16,
     paddingTop: 18,
@@ -250,8 +253,8 @@ const styles = {
     fontFamily: fonts.body,
   },
   editPill: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -267,17 +270,17 @@ const styles = {
   },
   statsCard: {
     marginHorizontal: 16,
-    flexDirection: 'row' as const,
+    flexDirection: 'row',
     backgroundColor: 'rgba(245,245,240,0.035)',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 14,
-    overflow: 'hidden' as const,
+    overflow: 'hidden',
   },
   statCell: {
     flex: 1,
     paddingVertical: 14,
-    alignItems: 'center' as const,
+    alignItems: 'center',
   },
   statCellDivider: {
     borderLeftWidth: 1,
@@ -294,8 +297,8 @@ const styles = {
     lineHeight: 14,
     color: 'rgba(245,245,240,0.5)',
     fontFamily: fonts.bodySemi,
-    textTransform: 'uppercase' as const,
+    textTransform: 'uppercase',
     letterSpacing: 1.0,
     marginTop: 4,
   },
-};
+});

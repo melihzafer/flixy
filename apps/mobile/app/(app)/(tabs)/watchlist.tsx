@@ -1,34 +1,53 @@
-import * as Haptics from 'expo-haptics';
-import { Image } from 'expo-image';
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import {
-  Dices,
-  MoreVertical,
-  SlidersHorizontal,
-  Sparkles,
-  Star,
-  Users,
-  X,
-} from 'lucide-react-native';
-import { type ReactNode, useState } from 'react';
+import { Dices, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react-native';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Modal, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, SectionList, View } from 'react-native';
 
 import type { Title } from '@flixy/shared';
 import { AppHeader } from '../../../src/components/AppHeader';
+import { Button } from '../../../src/components/Button';
 import { Screen } from '../../../src/components/Screen';
 import { ShareCardModal } from '../../../src/components/ShareCardModal';
 import { Text } from '../../../src/components/Text';
+import { UndoSnackbar, useSnackbarQueue } from '../../../src/components/UndoSnackbar';
 import { type TitleDisplay, toTitleDisplay } from '../../../src/features/catalogue/display';
+import { useProfile } from '../../../src/features/profile/hooks';
+import { RatingSheet } from '../../../src/features/taste/RatingSheet';
+import { useRecordTasteEvent } from '../../../src/features/taste/hooks';
+import {
+  RouletteModal,
+  useRoulette,
+} from '../../../src/features/watchlist/components/RouletteModal';
+import {
+  type RowAction,
+  RowActionSheet,
+} from '../../../src/features/watchlist/components/RowActionSheet';
+import { WatchlistFilterSheet } from '../../../src/features/watchlist/components/WatchlistFilterSheet';
+import {
+  UnresolvedRow,
+  WatchlistRow,
+} from '../../../src/features/watchlist/components/WatchlistRow';
 import {
   type WatchlistEntry,
   type WatchlistFilter,
   useMarkWatched,
   useRemoveFromWatchlist,
+  useRestoreToWatchlist,
+  useSetOpinion,
   useSetPriority,
   useUnmarkWatched,
   useWatchlist,
 } from '../../../src/features/watchlist/hooks';
+import {
+  type TypeFilter,
+  type ValidEntry,
+  type WatchlistSort,
+  buildRoulettePool,
+  buildWatchlistView,
+  countActiveFilters,
+} from '../../../src/features/watchlist/watchlistView';
 import { track } from '../../../src/lib/analytics';
 import { FALLBACK_STREAMING_SERVICES } from '../../../src/lib/fallbackCatalogue';
 import { titleShareLinks } from '../../../src/lib/share';
@@ -40,46 +59,18 @@ const FILTERS: { id: WatchlistFilter; label: string }[] = [
   { id: 'watched', label: 'watchlist.filter.watched' },
 ];
 
-type TypeFilter = 'all' | 'movie' | 'tv';
-const TYPE_FILTERS: { id: TypeFilter; label: string }[] = [
-  { id: 'all', label: 'watchlist.filter.all' },
-  { id: 'movie', label: 'watchlist.filter.movies' },
-  { id: 'tv', label: 'watchlist.filter.series' },
-];
+// "Together" kartindaki pick sayisi planner varsayilaniyla (useState(5)) ayni tutulur.
+const DEFAULT_PICK_BUDGET = 5;
 
-type WatchlistSort = 'recent' | 'az' | 'year' | 'rating';
-const SORTS: { id: WatchlistSort; label: string; fallback: string }[] = [
-  { id: 'recent', label: 'watchlist.sortRecent', fallback: 'Recently added' },
-  { id: 'az', label: 'watchlist.sortAz', fallback: 'A to Z' },
-  { id: 'year', label: 'watchlist.sortYear', fallback: 'Newest release' },
-  { id: 'rating', label: 'watchlist.sortRating', fallback: 'Top rated' },
-];
+// Bu sayidan fazla kayit varsa karar blogu tek satira iner (liste daha cok yer alir).
+const COMPACT_DECISION_THRESHOLD = 8;
 
-type ValidEntry = WatchlistEntry & { title: Title };
-
-function sortEntries(entries: ValidEntry[], sort: WatchlistSort): ValidEntry[] {
-  const sorted = [...entries];
-  switch (sort) {
-    case 'az':
-      sorted.sort((a, b) => a.title.title.localeCompare(b.title.title));
-      break;
-    case 'year':
-      sorted.sort((a, b) => (b.title.releaseYear ?? 0) - (a.title.releaseYear ?? 0));
-      break;
-    case 'rating':
-      sorted.sort(
-        (a, b) =>
-          (b.title.imdbRating ?? b.title.popularity / 1000) -
-          (a.title.imdbRating ?? a.title.popularity / 1000),
-      );
-      break;
-    default:
-      sorted.sort(
-        (a, b) => new Date(b.item.addedAt).getTime() - new Date(a.item.addedAt).getTime(),
-      );
-  }
-  return sorted;
-}
+type ListRow = { kind: 'entry'; entry: ValidEntry } | { kind: 'unresolved'; entry: WatchlistEntry };
+type ListSection = {
+  key: 'top' | 'norm' | 'watched' | 'unresolved';
+  title: string;
+  data: ListRow[];
+};
 
 export default function WatchlistScreen() {
   const { t } = useTranslation();
@@ -89,98 +80,283 @@ export default function WatchlistScreen() {
   const [genreFilter, setGenreFilter] = useState<Set<string>>(new Set());
   const [serviceFilter, setServiceFilter] = useState<Set<string>>(new Set());
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [actionEntry, setActionEntry] = useState<ValidEntry | null>(null);
+  // `queue` = rapid-rate mode: saving jumps to the next unrated title.
+  const [rateTarget, setRateTarget] = useState<{ entry: ValidEntry; queue: boolean } | null>(null);
+  const setOpinion = useSetOpinion();
+  const recordTasteEvent = useRecordTasteEvent();
+  const openRating = useCallback((entry: ValidEntry) => setRateTarget({ entry, queue: false }), []);
   const [shareItem, setShareItem] = useState<{
     display: TitleDisplay;
     url: string;
     trailerUrl: string | null;
+    title: ValidEntry['title'];
   } | null>(null);
   const { entries, counts, isLoading, isError, refetch } = useWatchlist(filter);
+  const queryClient = useQueryClient();
+  // The hook's refetch only reloads the saved rows; title details failures need their own retry.
+  const retryAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['titles', 'byIds'] });
+    void refetch();
+  };
   const markWatched = useMarkWatched();
   const unmarkWatched = useUnmarkWatched();
   const removeFromWatchlist = useRemoveFromWatchlist();
+  const restoreToWatchlist = useRestoreToWatchlist();
   const setPriority = useSetPriority();
+
+  // Geri alinabilir islemler (remove, watched, top) icin kuyruklu snackbar:
+  // ust uste iki islem yapilirsa ikisi de geri alinabilir kalir.
+  const { items: snackbarItems, push: pushSnackbar, dismiss: dismissSnackbar } = useSnackbarQueue();
+  const notify = useCallback(
+    (message: string, action?: { label: string; run: () => void }) =>
+      pushSnackbar(action ? { kind: 'notice', message, action } : { kind: 'notice', message }),
+    [pushSnackbar],
+  );
+
+  // mutateAsync: ust uste yapilan islemlerde her cagrinin kendi sonucu islenir
+  // (mutate'in per-call callback'leri yalnizca son cagri icin calisir).
+  const runMutation = async (
+    run: () => Promise<unknown>,
+    onDone: () => void,
+    failMessage: string,
+  ) => {
+    try {
+      await run();
+    } catch {
+      notify(failMessage);
+      return;
+    }
+    onDone();
+  };
+  const actionFailed = t('watchlist.actionFailed', "Couldn't save that. Please try again.");
+  const undoFailed = t('watchlist.undoFailed', "Couldn't restore that title.");
+  const undoLabel = t('watchlist.undo', 'Undo');
+
+  const handleRemove = (entry: { item: { id: string; titleId: string } }) => {
+    const target = { id: entry.item.id, titleId: entry.item.titleId };
+    void runMutation(
+      () => removeFromWatchlist.mutateAsync(target),
+      () => {
+        track('watchlist_row_action', { action: 'remove' });
+        pushSnackbar({
+          kind: 'undo',
+          message: t('watchlist.removedToast', 'Removed from watchlist'),
+          action: {
+            label: undoLabel,
+            run: () => {
+              restoreToWatchlist.mutateAsync(target).catch(() => notify(undoFailed));
+            },
+          },
+        });
+      },
+      t('watchlist.removeFailed', "Couldn't remove that title. Please try again."),
+    );
+  };
+
+  const handleToggleWatched = (entry: ValidEntry) => {
+    const target = { id: entry.item.id, titleId: entry.item.titleId };
+    const wasWatched = !!entry.item.watchedAt;
+    void runMutation(
+      () => (wasWatched ? unmarkWatched.mutateAsync(target) : markWatched.mutateAsync(target)),
+      () => {
+        track('watchlist_row_action', { action: 'mark_watched', watched: wasWatched ? 1 : 0 });
+        pushSnackbar({
+          kind: 'undo',
+          message: wasWatched
+            ? t('watchlist.unwatchedToast', 'Moved back to your saved titles')
+            : t('watchlist.watchedToast', 'Marked as watched'),
+          action: {
+            label: undoLabel,
+            run: () => {
+              (wasWatched ? markWatched : unmarkWatched)
+                .mutateAsync(target)
+                .catch(() => notify(undoFailed));
+            },
+          },
+        });
+      },
+      actionFailed,
+    );
+  };
+
+  const handleTogglePriority = (entry: ValidEntry) => {
+    const target = { id: entry.item.id, titleId: entry.item.titleId };
+    const wasTop = entry.item.priority === 'top';
+    void runMutation(
+      () => setPriority.mutateAsync({ ...target, priority: wasTop ? 'normal' : 'top' }),
+      () => {
+        track('watchlist_row_action', {
+          action: 'mark_top',
+          watched: entry.item.watchedAt ? 1 : 0,
+        });
+        pushSnackbar({
+          kind: 'undo',
+          message: wasTop
+            ? t('watchlist.topOffToast', 'Removed from top picks')
+            : t('watchlist.topOnToast', 'Added to top picks'),
+          action: {
+            label: undoLabel,
+            run: () => {
+              setPriority
+                .mutateAsync({ ...target, priority: wasTop ? 'top' : 'normal' })
+                .catch(() => notify(undoFailed));
+            },
+          },
+        });
+      },
+      actionFailed,
+    );
+  };
 
   const openShare = (title: Title) => {
     const display = toTitleDisplay(title);
     const links = titleShareLinks(title);
     track('watchlist_row_action', { action: 'share' });
-    setShareItem({ display, url: links.webUrl, trailerUrl: links.trailerUrl });
+    setShareItem({
+      display,
+      url: links.webUrl,
+      trailerUrl: links.trailerUrl,
+      title,
+    });
   };
 
-  const advancedFilterCount =
-    (genreFilter.size > 0 ? 1 : 0) + (serviceFilter.size > 0 ? 1 : 0) + (sort !== 'recent' ? 1 : 0);
+  const runRowAction = (action: RowAction, entry: ValidEntry) => {
+    setActionEntry(null);
+    if (action === 'mark_watched') handleToggleWatched(entry);
+    else if (action === 'mark_top') handleTogglePriority(entry);
+    else if (action === 'remove') handleRemove(entry);
+    else openShare(entry.title);
+  };
 
-  const clearAdvancedFilters = () => {
+  const viewFilters = useMemo(
+    () => ({ typeFilter, genreFilter, serviceFilter, sort }),
+    [typeFilter, genreFilter, serviceFilter, sort],
+  );
+  const view = useMemo(() => buildWatchlistView(entries, viewFilters), [entries, viewFilters]);
+  const advancedFilterCount = countActiveFilters(viewFilters);
+
+  // Servis chip'leri: katalogdan ad, kullanicinin bolgesine gore sinirli liste.
+  // Secili (aktif) bir servis bolge disi olsa bile gorunur kalir ki kaldirilabilsin.
+  const { data: profile } = useProfile();
+  const serviceNames = useMemo(
+    () => new Map(FALLBACK_STREAMING_SERVICES.map((s) => [s.id, s.name])),
+    [],
+  );
+  const sheetServices = useMemo(() => {
+    const region = profile?.region;
+    const regional = new Set(
+      FALLBACK_STREAMING_SERVICES.filter((s) => !region || s.regions.includes(region)).map(
+        (s) => s.id,
+      ),
+    );
+    return view.availableServices.filter((id) => regional.has(id) || serviceFilter.has(id));
+  }, [view.availableServices, profile?.region, serviceFilter]);
+  // Sort tek basina sonuc gizlemez; "eslesme yok" durumu yalnizca gizleyen filtrelerle.
+  const hidingFilters = typeFilter !== 'all' || genreFilter.size > 0 || serviceFilter.size > 0;
+
+  // Hepsini sifirla: durum chip'i, tur, genre, servis ve siralama.
+  const resetAllFilters = () => {
+    setFilter('all');
+    setTypeFilter('all');
     setGenreFilter(new Set());
     setServiceFilter(new Set());
     setSort('recent');
   };
 
-  // Streaming Roulette State (ZERO_COST feature)
-  const [showRoulette, setShowRoulette] = useState(false);
-  const [spinning, setSpinning] = useState(false);
-  const [rouletteCandidate, setRouletteCandidate] = useState<Title | null>(null);
+  // Streaming Roulette: durum + zamanlayici useRoulette icinde.
+  const roulette = useRoulette();
+  const closeRoulette = roulette.close;
+
+  const toggleGenre = (genre: string) =>
+    setGenreFilter((current) => {
+      const next = new Set(current);
+      if (next.has(genre)) next.delete(genre);
+      else next.add(genre);
+      return next;
+    });
+  const toggleService = (serviceId: string) =>
+    setServiceFilter((current) => {
+      const next = new Set(current);
+      if (next.has(serviceId)) next.delete(serviceId);
+      else next.add(serviceId);
+      return next;
+    });
 
   const startRoulette = () => {
-    const pool = entries
-      .filter((e): e is typeof e & { title: Title } => {
-        if (!e.title || e.item.watchedAt) return false;
-        if (typeFilter !== 'all' && e.title.kind !== typeFilter) return false;
-        if (filter === 'top' && e.item.priority !== 'top') return false;
-        return true;
-      })
-      .map((e) => e.title);
+    roulette.clearTimer();
+    // Havuz, ekranda gorunen (tum filtrelerden gecen) izlenmemis basliklardir.
+    const pool = buildRoulettePool(view.validEntries);
 
     if (pool.length === 0) {
-      const hasFilters = typeFilter !== 'all' || filter !== 'all';
-      Alert.alert(
-        t('watchlist.rouletteEmptyTitle', 'Roulette Pool Empty'),
-        hasFilters
-          ? t(
-              'watchlist.rouletteEmptyFiltered',
-              'No unwatched items match your active filters. Try resetting tabs!',
-            )
-          : t('watchlist.rouletteEmpty', 'Add some titles to your watchlist first!'),
-      );
+      // Modal aciksa (Spin Again) havuz bosaldiysa kapat, bildirim gorunsun.
+      closeRoulette();
+      const showAll = { label: t('watchlist.showAll', 'Show all'), run: resetAllFilters };
+      if (filter === 'watched') {
+        notify(
+          t(
+            'watchlist.rouletteEmptyWatched',
+            'Roulette picks from titles you have not watched yet. Switch to All to spin.',
+          ),
+          showAll,
+        );
+      } else if (advancedFilterCount > 0 || filter === 'top') {
+        notify(t('watchlist.rouletteNoMatch', 'No unwatched titles match your filters.'), showAll);
+      } else if (counts.all > 0) {
+        notify(
+          t(
+            'watchlist.rouletteAllWatched',
+            'You have watched everything you saved. Add more titles to spin.',
+          ),
+        );
+      } else {
+        notify(t('watchlist.rouletteEmpty', 'Add some titles to your watchlist first!'));
+      }
       return;
     }
 
-    setShowRoulette(true);
-    setSpinning(true);
-    setRouletteCandidate(pool[0] || null);
-
-    const ticks = [50, 60, 80, 110, 150, 200, 260, 340, 440, 560, 700];
-    let i = 0;
-
-    const runTick = () => {
-      if (i >= ticks.length) {
-        setSpinning(false);
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        return;
-      }
-
-      const randomTitle = pool[Math.floor(Math.random() * pool.length)] ?? null;
-      if (randomTitle) {
-        setRouletteCandidate(randomTitle);
-      }
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-
-      setTimeout(() => {
-        i++;
-        runTick();
-      }, ticks[i]);
-    };
-
-    runTick();
+    roulette.spin(pool);
   };
+
+  const openTitle = useCallback((entry: ValidEntry) => {
+    router.push({ pathname: '/(app)/title/[id]', params: { id: entry.title.id } });
+  }, []);
+
+  const sections = useMemo<ListSection[]>(() => {
+    const toRows = (list: ValidEntry[]): ListRow[] =>
+      list.map((entry) => ({ kind: 'entry', entry }));
+    const all: ListSection[] = [
+      { key: 'top', title: t('watchlist.sectionTop', 'Top Picks'), data: toRows(view.top) },
+      {
+        key: 'norm',
+        title:
+          view.top.length > 0
+            ? t('watchlist.sectionWatchlist', 'Watchlist')
+            : t('watchlist.sectionSaved', 'Saved'),
+        data: toRows(view.norm),
+      },
+      {
+        key: 'watched',
+        title: t('watchlist.sectionWatched', 'Watched'),
+        data: toRows(view.watched),
+      },
+      {
+        key: 'unresolved',
+        title: t('watchlist.sectionUnresolved', 'Unavailable'),
+        data: view.unresolved.map((entry): ListRow => ({ kind: 'unresolved', entry })),
+      },
+    ];
+    return all.filter((s) => s.data.length > 0);
+  }, [view, t]);
 
   if (isLoading) {
     return (
       <Screen scroll={false}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-          <Text tone="muted">{t('common.loading')}</Text>
-          <Text tone="dim">{t('watchlist.loadingHint', 'Syncing your saved titles…')}</Text>
-        </View>
+        <AppHeader title={t('watchlist.title')} />
+        <WatchlistSkeleton
+          label={t('common.loading')}
+          hint={t('watchlist.loadingHint', 'Syncing your saved titles…')}
+        />
       </Screen>
     );
   }
@@ -207,123 +383,89 @@ export default function WatchlistScreen() {
               'Check your connection and try again. Your saved titles are kept on your account.',
             )}
           </Text>
-          <Pressable
-            accessibilityRole="button"
+          <Button
+            label={t('common.retry')}
             accessibilityLabel={t('watchlist.retry', 'Retry loading watchlist')}
-            onPress={() => refetch()}
-          >
-            <Text style={{ color: colors.accent }}>{t('common.retry')}</Text>
-          </Pressable>
+            fullWidth={false}
+            style={{ minWidth: 180, marginTop: 8 }}
+            onPress={retryAll}
+          />
         </View>
       </Screen>
     );
   }
 
-  const typedEntries = entries
-    .filter((e): e is ValidEntry => !!e.title)
-    .filter((e) => typeFilter === 'all' || e.title.kind === typeFilter);
+  const compactDecision = counts.all > COMPACT_DECISION_THRESHOLD;
 
-  const availableGenres = Array.from(new Set(typedEntries.flatMap((e) => e.title.genres))).sort();
-  const availableServices = Array.from(
-    new Set(typedEntries.flatMap((e) => e.title.availability.map((a) => a.serviceId))),
-  ).sort();
-
-  const validEntries = typedEntries
-    .filter((e) => genreFilter.size === 0 || e.title.genres.some((g) => genreFilter.has(g)))
-    .filter(
-      (e) =>
-        serviceFilter.size === 0 ||
-        e.title.availability.some((a) => serviceFilter.has(a.serviceId)),
-    );
-  const top = sortEntries(
-    validEntries.filter((e) => e.item.priority === 'top' && !e.item.watchedAt),
-    sort,
-  );
-  const norm = sortEntries(
-    validEntries.filter((e) => e.item.priority !== 'top' && !e.item.watchedAt),
-    sort,
-  );
-  const watched = sortEntries(
-    validEntries.filter((e) => !!e.item.watchedAt),
-    sort,
-  );
-
-  return (
-    <Screen scroll={true}>
+  const listHeader = (
+    <>
       <AppHeader
         title={t('watchlist.title')}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {entries.length > 0 && (
-              <>
-                <Pressable
-                  onPress={() => setFilterSheetOpen(true)}
-                  testID="watchlist-filter-sheet-button"
-                  accessibilityRole="button"
-                  accessibilityLabel={t('watchlist.filterSort', 'Filter & sort')}
-                  style={({ pressed }) => ({
-                    width: 30,
-                    height: 26,
-                    borderRadius: 8,
-                    backgroundColor:
-                      advancedFilterCount > 0 ? 'rgba(255,77,28,0.16)' : 'rgba(255,255,255,0.06)',
-                    borderWidth: 1,
-                    borderColor:
-                      advancedFilterCount > 0 ? colors.accentBorder : 'rgba(255,255,255,0.09)',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    opacity: pressed ? 0.85 : 1,
-                  })}
-                >
-                  <SlidersHorizontal
-                    size={14}
-                    color={advancedFilterCount > 0 ? colors.accent : 'rgba(245,245,240,0.7)'}
-                    strokeWidth={2.2}
-                  />
-                </Pressable>
-                <Pressable
-                  onPress={startRoulette}
-                  testID="watchlist-roulette-button"
-                  accessibilityRole="button"
-                  accessibilityLabel="Roulette pick"
-                  style={({ pressed }) => ({
-                    width: 30,
-                    height: 26,
-                    borderRadius: 8,
-                    backgroundColor: 'rgba(255,255,255,0.06)',
-                    borderWidth: 1,
-                    borderColor: 'rgba(255,255,255,0.09)',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    opacity: pressed ? 0.85 : 1,
-                  })}
-                >
-                  <Dices size={14} color={colors.accent} strokeWidth={2.2} />
-                </Pressable>
-
-                <Pressable
-                  onPress={() => router.push('/(app)/watchlist-triage')}
-                  testID="watchlist-triage-button"
-                  accessibilityRole="button"
-                  accessibilityLabel="Triage backlog"
-                  style={({ pressed }) => ({
-                    height: 26,
-                    paddingHorizontal: 9,
-                    borderRadius: 8,
-                    backgroundColor: colors.accent,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    opacity: pressed ? 0.85 : 1,
-                  })}
-                >
-                  <Text
-                    style={{ fontSize: 11, color: colors.onAccent, fontFamily: fonts.bodyBold }}
+              <Pressable
+                onPress={() => setFilterSheetOpen(true)}
+                testID="watchlist-filter-sheet-button"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  advancedFilterCount > 0
+                    ? t('watchlist.filterSortActive', 'Filter & sort, {{count}} active', {
+                        count: advancedFilterCount,
+                      })
+                    : t('watchlist.filterSort', 'Filter & sort')
+                }
+                hitSlop={10}
+                style={({ pressed }) => ({
+                  width: 36,
+                  height: 36,
+                  borderRadius: 10,
+                  backgroundColor:
+                    advancedFilterCount > 0 ? 'rgba(255,77,28,0.16)' : 'rgba(255,255,255,0.06)',
+                  borderWidth: 1,
+                  borderColor:
+                    advancedFilterCount > 0 ? colors.accentBorder : 'rgba(255,255,255,0.09)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: pressed ? 0.85 : 1,
+                })}
+              >
+                <SlidersHorizontal
+                  size={16}
+                  color={advancedFilterCount > 0 ? colors.accent : 'rgba(245,245,240,0.75)'}
+                  strokeWidth={2.2}
+                />
+                {advancedFilterCount > 0 && (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: -5,
+                      right: -5,
+                      minWidth: 18,
+                      height: 18,
+                      borderRadius: 9,
+                      paddingHorizontal: 4,
+                      backgroundColor: colors.accent,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
                   >
-                    Triage
-                  </Text>
-                </Pressable>
-              </>
+                    <Text
+                      allowFontScaling={false}
+                      style={{
+                        fontSize: 11,
+                        lineHeight: 14,
+                        color: colors.onAccent,
+                        fontFamily: fonts.bodyBold,
+                      }}
+                    >
+                      {advancedFilterCount}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
             )}
+            {/* Tek sayac: toplam baslik sayisi yalnizca burada gosterilir. */}
             <View
               style={{
                 backgroundColor: 'rgba(255,255,255,0.06)',
@@ -334,8 +476,8 @@ export default function WatchlistScreen() {
             >
               <Text
                 style={{
-                  fontSize: 11,
-                  color: 'rgba(245,245,240,0.4)',
+                  fontSize: 12,
+                  color: colors.textMuted,
                   fontFamily: fonts.bodySemi,
                 }}
               >
@@ -348,15 +490,8 @@ export default function WatchlistScreen() {
 
       {counts.all > 0 && (
         <View style={{ marginHorizontal: 16, marginTop: 4, marginBottom: 6, gap: 10 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'flex-end',
-              justifyContent: 'space-between',
-              gap: 12,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          {!compactDecision && (
+            <View style={{ gap: 3 }}>
               <Text
                 style={{
                   fontFamily: fonts.display,
@@ -375,28 +510,10 @@ export default function WatchlistScreen() {
                 )}
               </Text>
             </View>
-            <View
-              style={{
-                minWidth: 54,
-                minHeight: 38,
-                borderRadius: 12,
-                backgroundColor: colors.surface2,
-                borderWidth: 1,
-                borderColor: colors.border,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Text style={{ fontFamily: fonts.bodyBold, color: colors.text, fontSize: 15 }}>
-                {counts.all}
-              </Text>
-              <Text style={{ color: colors.textMuted, fontSize: 9 }}>
-                {t('watchlist.savedLabel', 'saved')}
-              </Text>
-            </View>
-          </View>
+          )}
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <DecisionCard
+              compact={compactDecision}
               icon={<Sparkles size={18} color={colors.onAccent} strokeWidth={2} />}
               title={t('watchlist.decisionTonight', 'Tonight')}
               subtitle={t('watchlist.decisionTonightHint', 'Pick from three')}
@@ -406,21 +523,29 @@ export default function WatchlistScreen() {
               }
             />
             <DecisionCard
+              compact={compactDecision}
               icon={<Users size={18} color={colors.text} strokeWidth={2} />}
               title={t('watchlist.decisionTogether', 'Together')}
-              subtitle={t('watchlist.decisionTogetherHint', '5 picks each')}
+              subtitle={t('watchlist.decisionTogetherPicks', '{{count}} picks each', {
+                count: DEFAULT_PICK_BUDGET,
+              })}
               onPress={() =>
-                router.push({ pathname: '/(app)/watchlist-planner', params: { mode: 'together' } })
+                router.push({
+                  pathname: '/(app)/watchlist-planner',
+                  params: { mode: 'together' },
+                })
               }
             />
           </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <QuickAction
+              testID="watchlist-roulette-button"
               icon={<Dices size={15} color={colors.accent} strokeWidth={2.1} />}
               label={t('watchlist.decisionSurprise', 'Surprise me')}
               onPress={startRoulette}
             />
             <QuickAction
+              testID="watchlist-triage-button"
               label={t('watchlist.decisionTriage', 'Triage backlog')}
               onPress={() => router.push('/(app)/watchlist-triage')}
             />
@@ -428,7 +553,12 @@ export default function WatchlistScreen() {
         </View>
       )}
 
-      <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingVertical: 10 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0 }}
+        contentContainerStyle={{ gap: 8, paddingHorizontal: 20, paddingVertical: 10 }}
+      >
         {FILTERS.map((it) => {
           const active = filter === it.id;
           return (
@@ -442,7 +572,7 @@ export default function WatchlistScreen() {
               style={{
                 minHeight: 44,
                 minWidth: 44,
-                paddingHorizontal: 14,
+                paddingHorizontal: 16,
                 borderRadius: 999,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -454,7 +584,7 @@ export default function WatchlistScreen() {
               <Text
                 style={{
                   fontFamily: fonts.bodySemi,
-                  fontSize: 12,
+                  fontSize: 13,
                   color: active ? colors.text : colors.textMuted,
                 }}
               >
@@ -463,377 +593,207 @@ export default function WatchlistScreen() {
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
-      <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 20, paddingBottom: 4 }}>
-        {TYPE_FILTERS.map((it) => {
-          const active = typeFilter === it.id;
-          return (
-            <Pressable
-              key={it.id}
-              testID={`watchlist-type-${it.id}`}
-              accessibilityRole="button"
-              accessibilityLabel={t(it.label)}
-              accessibilityState={{ selected: active }}
-              onPress={() => setTypeFilter(it.id)}
-              style={{
-                minHeight: 44,
-                minWidth: 44,
-                paddingHorizontal: 12,
-                borderRadius: 999,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: active ? 'rgba(255,77,28,0.16)' : 'rgba(245,245,240,0.04)',
-                borderWidth: 1,
-                borderColor: active ? colors.accentBorder : colors.border,
-              }}
-            >
-              <Text
-                style={{
-                  fontFamily: fonts.bodySemi,
-                  fontSize: 11,
-                  color: active ? colors.text : colors.textMuted,
-                }}
-              >
-                {t(it.label)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {top.length > 0 && (
-        <>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              paddingHorizontal: 20,
-              marginTop: 14,
-              marginBottom: 6,
-            }}
-          >
-            <Text
-              style={{
-                fontSize: 10,
-                fontFamily: fonts.bodySemi,
-                letterSpacing: 1.2,
-                textTransform: 'uppercase',
-                color: 'rgba(245,245,240,0.28)',
-              }}
-            >
-              {t('watchlist.sectionTop', 'Top Picks')}
-            </Text>
-            <Star size={12} color="rgba(245,200,66,0.54)" strokeWidth={2.1} />
-          </View>
-          {top.map((entry) => (
-            <WatchlistRow
-              key={entry.item.id}
-              entry={entry}
-              onPress={() =>
-                router.push({ pathname: '/(app)/title/[id]', params: { id: entry.title.id } })
-              }
-              onToggleWatched={() =>
-                markWatched.mutate({ id: entry.item.id, titleId: entry.item.titleId })
-              }
-              onTogglePriority={() =>
-                setPriority.mutate({
-                  id: entry.item.id,
-                  titleId: entry.item.titleId,
-                  priority: entry.item.priority === 'top' ? 'normal' : 'top',
-                })
-              }
-              onRemove={() =>
-                removeFromWatchlist.mutate({ id: entry.item.id, titleId: entry.item.titleId })
-              }
-              onShare={() => openShare(entry.title)}
-            />
-          ))}
-        </>
-      )}
-
-      {norm.length > 0 && (
-        <>
-          <Text
-            style={{
-              fontSize: 10,
-              fontFamily: fonts.bodySemi,
-              letterSpacing: 1.2,
-              textTransform: 'uppercase',
-              color: 'rgba(245,245,240,0.28)',
-              paddingHorizontal: 20,
-              marginTop: 14,
-              marginBottom: 6,
-            }}
-          >
-            {top.length > 0
-              ? t('watchlist.sectionWatchlist', 'Watchlist')
-              : t('watchlist.sectionSaved', 'Saved')}
-          </Text>
-          {norm.map((entry) => (
-            <WatchlistRow
-              key={entry.item.id}
-              entry={entry}
-              onPress={() =>
-                router.push({ pathname: '/(app)/title/[id]', params: { id: entry.title.id } })
-              }
-              onToggleWatched={() =>
-                markWatched.mutate({ id: entry.item.id, titleId: entry.item.titleId })
-              }
-              onTogglePriority={() =>
-                setPriority.mutate({
-                  id: entry.item.id,
-                  titleId: entry.item.titleId,
-                  priority: entry.item.priority === 'top' ? 'normal' : 'top',
-                })
-              }
-              onRemove={() =>
-                removeFromWatchlist.mutate({ id: entry.item.id, titleId: entry.item.titleId })
-              }
-              onShare={() => openShare(entry.title)}
-            />
-          ))}
-        </>
-      )}
-
-      {watched.length > 0 && (
-        <>
-          <Text
-            style={{
-              fontSize: 10,
-              fontFamily: fonts.bodySemi,
-              letterSpacing: 1.2,
-              textTransform: 'uppercase',
-              color: 'rgba(245,245,240,0.28)',
-              paddingHorizontal: 20,
-              marginTop: 14,
-              marginBottom: 6,
-            }}
-          >
-            {t('watchlist.sectionWatched', 'Watched')}
-          </Text>
-          {watched.map((entry) => (
-            <WatchlistRow
-              key={entry.item.id}
-              entry={entry}
-              onPress={() =>
-                router.push({ pathname: '/(app)/title/[id]', params: { id: entry.title.id } })
-              }
-              onToggleWatched={() =>
-                unmarkWatched.mutate({ id: entry.item.id, titleId: entry.item.titleId })
-              }
-              onTogglePriority={() =>
-                setPriority.mutate({
-                  id: entry.item.id,
-                  titleId: entry.item.titleId,
-                  priority: entry.item.priority === 'top' ? 'normal' : 'top',
-                })
-              }
-              onRemove={() =>
-                removeFromWatchlist.mutate({ id: entry.item.id, titleId: entry.item.titleId })
-              }
-              onShare={() => openShare(entry.title)}
-            />
-          ))}
-        </>
-      )}
-
-      {validEntries.length === 0 && typedEntries.length > 0 && advancedFilterCount > 0 ? (
-        <View style={{ alignItems: 'center', gap: 12, padding: 40 }}>
-          <Text
-            style={{
-              fontSize: 13,
-              color: 'rgba(245,245,240,0.38)',
-              textAlign: 'center',
-              lineHeight: 20,
-            }}
-          >
-            {t(
-              'watchlist.noMatches',
-              'No titles match your filters. Clear them to see your full watchlist.',
-            )}
+      {advancedFilterCount > 0 && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            paddingHorizontal: 20,
+            paddingBottom: 4,
+          }}
+        >
+          <Text style={{ flex: 1, color: colors.textMuted, fontSize: 12 }} numberOfLines={2}>
+            {t('watchlist.filtersActive', '{{count}} filters active', {
+              count: advancedFilterCount,
+            })}
           </Text>
           <Pressable
             accessibilityRole="button"
-            onPress={clearAdvancedFilters}
-            style={({ pressed }) => ({
-              minHeight: 38,
-              paddingHorizontal: 16,
-              borderRadius: 999,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: 'rgba(255,77,28,0.14)',
-              borderWidth: 1,
-              borderColor: colors.accentBorder,
-              opacity: pressed ? 0.85 : 1,
-            })}
+            accessibilityLabel={t('watchlist.clearFilters', 'Clear')}
+            testID="watchlist-filters-clear-inline"
+            onPress={resetAllFilters}
+            style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 8, justifyContent: 'center' }}
           >
-            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: colors.text }}>
+            <Text style={{ color: colors.accent, fontFamily: fonts.bodySemi, fontSize: 13 }}>
               {t('watchlist.clearFilters', 'Clear')}
             </Text>
           </Pressable>
         </View>
-      ) : (
-        validEntries.length === 0 && <WatchlistEmptyState filter={filter} />
       )}
+    </>
+  );
 
-      {/* Filter & sort sheet */}
-      <Modal
-        visible={filterSheetOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setFilterSheetOpen(false)}
-      >
-        <Pressable
-          accessibilityLabel={t('common.back', 'Dismiss')}
-          onPress={() => setFilterSheetOpen(false)}
-          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}
+  const listFooter =
+    sections.length > 0 ? null : hidingFilters ? (
+      <View style={{ alignItems: 'center', gap: 12, padding: 40 }}>
+        <Text
+          style={{
+            fontSize: 13,
+            color: colors.textMuted,
+            textAlign: 'center',
+            lineHeight: 20,
+          }}
         >
-          <Pressable
-            onPress={(e) => e.stopPropagation()}
-            style={{
-              maxHeight: '80%',
-              backgroundColor: colors.surface,
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              borderWidth: 1,
-              borderColor: 'rgba(255,77,28,0.12)',
-              paddingTop: 10,
-              paddingBottom: 26,
-            }}
-          >
+          {t(
+            'watchlist.noMatches',
+            'No titles match your filters. Clear them to see your full watchlist.',
+          )}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={resetAllFilters}
+          style={({ pressed }) => ({
+            minHeight: 44,
+            paddingHorizontal: 18,
+            borderRadius: 999,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(255,77,28,0.14)',
+            borderWidth: 1,
+            borderColor: colors.accentBorder,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: colors.text }}>
+            {t('watchlist.clearFilters', 'Clear')}
+          </Text>
+        </Pressable>
+      </View>
+    ) : (
+      <WatchlistEmptyState filter={filter} />
+    );
+
+  const unrated =
+    filter === 'watched'
+      ? view.watched.filter((e) => e.item.rating == null && !e.item.reaction)
+      : [];
+
+  const saveRating = (rating: number | null) => {
+    if (!rateTarget) return;
+    const { entry, queue } = rateTarget;
+    const next = queue ? unrated.find((e) => e.item.id !== entry.item.id) : undefined;
+    setRateTarget(next ? { entry: next, queue } : null);
+    void runMutation(
+      () => setOpinion.mutateAsync({ titleId: entry.item.titleId, opinion: { rating } }),
+      () => {},
+      t('taste.saveFailed', "Couldn't save your rating. Please try again."),
+    );
+  };
+
+  return (
+    <>
+      <Screen scroll={false}>
+        <SectionList<ListRow, ListSection>
+          sections={sections}
+          keyExtractor={(row) => row.entry.item.id}
+          stickySectionHeadersEnabled={false}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={10}
+          windowSize={7}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: snackbarItems.length > 0 ? 88 : 24 }}
+          ListHeaderComponent={
+            <>
+              {listHeader}
+              {unrated.length > 0 ? (
+                <View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+                  <Button
+                    testID="watchlist-rate-queue"
+                    variant="secondary"
+                    label={t('taste.rateQueue', 'Rate your seen titles ({{count}})', {
+                      count: unrated.length,
+                    })}
+                    onPress={() => {
+                      const first = unrated[0];
+                      if (first) setRateTarget({ entry: first, queue: true });
+                    }}
+                  />
+                </View>
+              ) : null}
+            </>
+          }
+          ListFooterComponent={listFooter}
+          renderSectionHeader={({ section }) => (
             <View
               style={{
-                alignSelf: 'center',
-                width: 36,
-                height: 4,
-                borderRadius: 2,
-                backgroundColor: 'rgba(255,255,255,0.18)',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingHorizontal: 20,
+                marginTop: 14,
                 marginBottom: 6,
+                backgroundColor: colors.bg,
               }}
-            />
-            <ScrollView style={{ paddingHorizontal: 18 }} contentContainerStyle={{ gap: 14 }}>
+            >
               <Text
+                accessibilityRole="header"
                 style={{
-                  fontFamily: fonts.display,
-                  fontSize: 20,
-                  color: colors.text,
-                  textAlign: 'center',
+                  fontSize: 11,
+                  fontFamily: fonts.bodySemi,
+                  letterSpacing: 1.2,
+                  textTransform: 'uppercase',
+                  color: colors.textMuted,
                 }}
               >
-                {t('watchlist.filterSort', 'Filter & sort')}
+                {section.title}
               </Text>
+              {section.key === 'top' && (
+                <Star size={12} color="rgba(245,200,66,0.7)" strokeWidth={2.1} />
+              )}
+            </View>
+          )}
+          renderItem={({ item: row }) =>
+            row.kind === 'entry' ? (
+              <WatchlistRow
+                entry={row.entry}
+                onPress={openTitle}
+                onOpenActions={setActionEntry}
+                onRate={openRating}
+              />
+            ) : (
+              <UnresolvedRow entry={row.entry} onRemove={handleRemove} />
+            )
+          }
+        />
+      </Screen>
 
-              <FilterSectionLabel label={t('watchlist.sortLabel', 'Sort')} />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {SORTS.map((option) => (
-                  <FilterChip
-                    key={option.id}
-                    testID={`watchlist-sort-${option.id}`}
-                    label={t(option.label, option.fallback)}
-                    active={sort === option.id}
-                    onPress={() => setSort(option.id)}
-                  />
-                ))}
-              </View>
+      {/* Tek paylasilan satir aksiyon sheet'i (satir basina Modal yok). */}
+      <RowActionSheet
+        entry={actionEntry}
+        onClose={() => setActionEntry(null)}
+        onAction={runRowAction}
+      />
 
-              {availableGenres.length > 0 ? (
-                <>
-                  <FilterSectionLabel label={t('watchlist.genresLabel', 'Genres')} />
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {availableGenres.map((genre) => (
-                      <FilterChip
-                        key={genre}
-                        testID={`watchlist-genre-${genre}`}
-                        label={t(`genres.${genre}`, genre.replace(/_/g, ' '))}
-                        active={genreFilter.has(genre)}
-                        onPress={() =>
-                          setGenreFilter((current) => {
-                            const next = new Set(current);
-                            if (next.has(genre)) next.delete(genre);
-                            else next.add(genre);
-                            return next;
-                          })
-                        }
-                      />
-                    ))}
-                  </View>
-                </>
-              ) : null}
+      <RatingSheet
+        visible={!!rateTarget}
+        title={rateTarget?.entry.title.title ?? ''}
+        initial={rateTarget?.entry.item.rating}
+        crowdRating={rateTarget?.entry.title.imdbRating}
+        onClose={() => setRateTarget(null)}
+        onSave={saveRating}
+      />
 
-              {availableServices.length > 0 ? (
-                <>
-                  <FilterSectionLabel label={t('watchlist.servicesLabel', 'Services')} />
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {availableServices.map((serviceId) => (
-                      <FilterChip
-                        key={serviceId}
-                        testID={`watchlist-service-${serviceId}`}
-                        label={
-                          FALLBACK_STREAMING_SERVICES.find((s) => s.id === serviceId)?.name ??
-                          serviceId
-                        }
-                        active={serviceFilter.has(serviceId)}
-                        onPress={() =>
-                          setServiceFilter((current) => {
-                            const next = new Set(current);
-                            if (next.has(serviceId)) next.delete(serviceId);
-                            else next.add(serviceId);
-                            return next;
-                          })
-                        }
-                      />
-                    ))}
-                  </View>
-                </>
-              ) : null}
-
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={clearAdvancedFilters}
-                  style={({ pressed }) => ({
-                    flex: 1,
-                    minHeight: 46,
-                    borderRadius: 12,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: 'rgba(255,255,255,0.05)',
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    opacity: pressed ? 0.85 : 1,
-                  })}
-                >
-                  <Text style={{ fontFamily: fonts.bodySemi, color: colors.text, fontSize: 14 }}>
-                    {t('watchlist.clearFilters', 'Clear')}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  testID="watchlist-filters-apply"
-                  onPress={() => setFilterSheetOpen(false)}
-                  style={({ pressed }) => ({
-                    flex: 1,
-                    minHeight: 46,
-                    borderRadius: 12,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.accent,
-                    opacity: pressed ? 0.85 : 1,
-                  })}
-                >
-                  <Text
-                    style={{ fontFamily: fonts.bodyBold, color: colors.onAccent, fontSize: 14 }}
-                  >
-                    {t('watchlist.applyFilters', 'Apply')}
-                  </Text>
-                </Pressable>
-              </View>
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <WatchlistFilterSheet
+        visible={filterSheetOpen}
+        onClose={() => setFilterSheetOpen(false)}
+        onReset={resetAllFilters}
+        typeFilter={typeFilter}
+        onTypeChange={setTypeFilter}
+        sort={sort}
+        onSortChange={setSort}
+        genres={view.availableGenres}
+        genreFilter={genreFilter}
+        onToggleGenre={toggleGenre}
+        services={sheetServices}
+        serviceNames={serviceNames}
+        serviceFilter={serviceFilter}
+        onToggleService={toggleService}
+      />
 
       <ShareCardModal
         visible={!!shareItem}
@@ -841,183 +801,68 @@ export default function WatchlistScreen() {
         display={shareItem?.display ?? null}
         shareUrl={shareItem?.url ?? null}
         trailerUrl={shareItem?.trailerUrl ?? null}
+        onShared={() => {
+          if (shareItem) void recordTasteEvent('share_title', shareItem.title);
+        }}
       />
 
-      {/* Roulette Picker Modal */}
-      <Modal
-        visible={showRoulette}
-        animationType="fade"
-        transparent
-        onRequestClose={() => {
-          if (!spinning) setShowRoulette(false);
-        }}
-      >
+      <RouletteModal
+        visible={roulette.visible}
+        spinning={roulette.spinning}
+        candidate={roulette.candidate}
+        onClose={closeRoulette}
+        onSpin={startRoulette}
+      />
+
+      <UndoSnackbar
+        items={snackbarItems}
+        onDismiss={dismissSnackbar}
+        bottomOffset={8}
+        moreLabel={(count) => t('watchlist.moreToUndo', '{{count}} more can be undone', { count })}
+      />
+    </>
+  );
+}
+
+/** Yukleme iskeleti: poster + iki satir (izole spinner yerine icerik alani iskeleti). */
+function WatchlistSkeleton({ label, hint }: { label: string; hint: string }) {
+  const block = { backgroundColor: 'rgba(245,245,240,0.07)', borderRadius: 6 } as const;
+  return (
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      style={{ flex: 1, paddingTop: 8 }}
+    >
+      {[0, 1, 2, 3, 4].map((i) => (
         <View
+          key={i}
           style={{
-            flex: 1,
-            backgroundColor: 'rgba(0,0,0,0.85)',
+            marginHorizontal: 16,
+            marginBottom: 10,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: 'rgba(245,245,240,0.035)',
+            padding: 12,
+            flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'center',
-            padding: 24,
+            gap: 12,
+            opacity: 1 - i * 0.14,
           }}
         >
-          <View
-            style={{
-              width: '100%',
-              maxWidth: 340,
-              backgroundColor: '#111113',
-              borderRadius: 24,
-              borderWidth: 1,
-              borderColor: colors.accentBorder,
-              padding: 24,
-              alignItems: 'center',
-              position: 'relative',
-              gap: 16,
-            }}
-          >
-            {/* Close button */}
-            {!spinning && (
-              <Pressable
-                onPress={() => setShowRoulette(false)}
-                style={{
-                  position: 'absolute',
-                  top: 14,
-                  right: 14,
-                  width: 30,
-                  height: 30,
-                  borderRadius: 15,
-                  backgroundColor: 'rgba(255,255,255,0.06)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={16} color={colors.textMuted} />
-              </Pressable>
-            )}
-
-            <Text
-              style={{
-                fontFamily: fonts.bodyBold,
-                fontSize: 12,
-                color: colors.accent,
-                letterSpacing: 0.5,
-                textTransform: 'uppercase',
-              }}
-            >
-              {spinning
-                ? t('watchlist.rouletteSpinning', 'Selecting match…')
-                : t('watchlist.rouletteWinner', 'Watch This Tonight!')}
-            </Text>
-
-            {rouletteCandidate ? (
-              <View style={{ width: '100%', alignItems: 'center', gap: 12 }}>
-                {/* Image poster */}
-                <View
-                  style={{
-                    width: 140,
-                    height: 210,
-                    borderRadius: 16,
-                    overflow: 'hidden',
-                    backgroundColor: colors.surface2,
-                    borderWidth: 1,
-                    borderColor: 'rgba(255,255,255,0.08)',
-                  }}
-                >
-                  {rouletteCandidate.posterUrl ? (
-                    <Image
-                      source={{ uri: rouletteCandidate.posterUrl }}
-                      contentFit="cover"
-                      style={{ width: '100%', height: '100%' }}
-                    />
-                  ) : (
-                    <View
-                      style={{
-                        flex: 1,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: 8,
-                      }}
-                    >
-                      <Text style={{ textAlign: 'center', fontSize: 11, color: colors.textMuted }}>
-                        No Poster
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {/* Title and details */}
-                <View style={{ alignItems: 'center', gap: 4 }}>
-                  <Text
-                    style={{
-                      fontFamily: fonts.display,
-                      fontSize: 22,
-                      color: colors.text,
-                      textAlign: 'center',
-                    }}
-                    numberOfLines={2}
-                  >
-                    {rouletteCandidate.title}
-                  </Text>
-                  <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                    {rouletteCandidate.releaseYear} ·{' '}
-                    {rouletteCandidate.kind === 'movie' ? 'Movie' : 'TV Show'}
-                  </Text>
-                </View>
-              </View>
-            ) : null}
-
-            {/* Actions */}
-            <View style={{ width: '100%', gap: 8, marginTop: 10 }}>
-              {!spinning && rouletteCandidate && (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setShowRoulette(false);
-                    router.push({
-                      pathname: '/(app)/title/[id]',
-                      params: { id: rouletteCandidate.id },
-                    });
-                  }}
-                  style={{
-                    height: 46,
-                    borderRadius: 12,
-                    backgroundColor: colors.accent,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text
-                    style={{ fontFamily: fonts.bodyBold, color: colors.onAccent, fontSize: 14 }}
-                  >
-                    View details
-                  </Text>
-                </Pressable>
-              )}
-
-              <Pressable
-                accessibilityRole="button"
-                disabled={spinning}
-                onPress={startRoulette}
-                style={{
-                  height: 44,
-                  borderRadius: 12,
-                  backgroundColor: 'rgba(255,255,255,0.05)',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  opacity: spinning ? 0.5 : 1,
-                }}
-              >
-                <Text style={{ fontFamily: fonts.bodySemi, color: colors.text, fontSize: 13 }}>
-                  {spinning
-                    ? t('watchlist.spinning', 'Spinning…')
-                    : t('watchlist.spinAgain', 'Spin Again')}
-                </Text>
-              </Pressable>
-            </View>
+          <View style={{ ...block, width: 52, height: 74, borderRadius: 10 }} />
+          <View style={{ flex: 1, gap: 9 }}>
+            <View style={{ ...block, height: 16, width: '70%' }} />
+            <View style={{ ...block, height: 11, width: '40%' }} />
+            <View style={{ ...block, height: 14, width: '25%' }} />
           </View>
         </View>
-      </Modal>
-    </Screen>
+      ))}
+      <Text tone="dim" style={{ textAlign: 'center', marginTop: 6 }}>
+        {hint}
+      </Text>
+    </View>
   );
 }
 
@@ -1027,12 +872,14 @@ function DecisionCard({
   subtitle,
   onPress,
   accent = false,
+  compact = false,
 }: {
   icon: ReactNode;
   title: string;
   subtitle: string;
   onPress: () => void;
   accent?: boolean;
+  compact?: boolean;
 }) {
   return (
     <Pressable
@@ -1041,13 +888,16 @@ function DecisionCard({
       onPress={onPress}
       style={({ pressed }) => ({
         flex: 1,
-        minHeight: 88,
+        minHeight: compact ? 56 : 88,
         borderRadius: 16,
-        padding: 13,
+        padding: compact ? 10 : 13,
         backgroundColor: accent ? colors.accent : colors.surface2,
         borderWidth: 1,
         borderColor: accent ? colors.accent : colors.border2,
-        justifyContent: 'space-between',
+        justifyContent: compact ? 'flex-start' : 'space-between',
+        flexDirection: compact ? 'row' : 'column',
+        alignItems: compact ? 'center' : 'stretch',
+        gap: compact ? 10 : 0,
         opacity: pressed ? 0.82 : 1,
       })}
     >
@@ -1063,7 +913,7 @@ function DecisionCard({
       >
         {icon}
       </View>
-      <View style={{ gap: 2, marginTop: 8 }}>
+      <View style={{ gap: 2, marginTop: compact ? 0 : 8, flexShrink: 1 }}>
         <Text
           style={{
             color: accent ? colors.onAccent : colors.text,
@@ -1073,9 +923,11 @@ function DecisionCard({
         >
           {title}
         </Text>
-        <Text style={{ color: accent ? 'rgba(23,8,6,0.68)' : colors.textMuted, fontSize: 11 }}>
-          {subtitle}
-        </Text>
+        {!compact && (
+          <Text style={{ color: accent ? 'rgba(23,8,6,0.86)' : colors.textMuted, fontSize: 11 }}>
+            {subtitle}
+          </Text>
+        )}
       </View>
     </Pressable>
   );
@@ -1085,9 +937,11 @@ function QuickAction({
   icon,
   label,
   onPress,
-}: { icon?: ReactNode; label: string; onPress: () => void }) {
+  testID,
+}: { icon?: ReactNode; label: string; onPress: () => void; testID?: string }) {
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -1116,18 +970,15 @@ function QuickAction({
 
 function WatchlistEmptyState({ filter }: { filter: WatchlistFilter }) {
   const { t } = useTranslation();
-  const copyKey =
-    filter === 'watched'
-      ? 'watchlist.emptyWatched'
-      : filter === 'top'
-        ? 'watchlist.emptyTop'
-        : 'watchlist.emptyAll';
   const copy =
     filter === 'watched'
       ? t('watchlist.emptyWatched', 'Mark a saved title as watched and it will settle here.')
       : filter === 'top'
-        ? t('watchlist.emptyTop', 'Swipe up when a film feels like the one for tonight.')
-        : t(copyKey, 'Swipe right on films you want to watch. They will appear here.');
+        ? t(
+            'watchlist.emptyTopHint',
+            'Swipe up on a film in Discover, or choose "Mark as top pick" from a title\'s menu.',
+          )
+        : t('watchlist.emptyAll', 'Swipe right on films you want to watch. They will appear here.');
   return (
     <View style={{ alignItems: 'center', justifyContent: 'center', gap: 12, padding: 40 }}>
       <View
@@ -1172,7 +1023,7 @@ function WatchlistEmptyState({ filter }: { filter: WatchlistFilter }) {
       <Text
         style={{
           fontSize: 13,
-          color: 'rgba(245,245,240,0.38)',
+          color: colors.textMuted,
           textAlign: 'center',
           lineHeight: 20,
         }}
@@ -1193,364 +1044,10 @@ function WatchlistEmptyState({ filter }: { filter: WatchlistFilter }) {
           opacity: pressed ? 0.82 : 1,
         })}
       >
-        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: colors.bg }}>
-          {t('deck.title')}
+        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: colors.onAccent }}>
+          {t('watchlist.emptyCta', 'Start swiping')}
         </Text>
       </Pressable>
-    </View>
-  );
-}
-
-function FilterSectionLabel({ label }: { label: string }) {
-  return (
-    <Text
-      style={{
-        fontSize: 10,
-        fontFamily: fonts.bodySemi,
-        letterSpacing: 1.2,
-        textTransform: 'uppercase',
-        color: 'rgba(245,245,240,0.4)',
-      }}
-    >
-      {label}
-    </Text>
-  );
-}
-
-function FilterChip({
-  label,
-  active,
-  onPress,
-  testID,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-  testID?: string;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      accessibilityLabel={`${label}${active ? ', selected' : ''}`}
-      onPress={onPress}
-      style={{
-        minHeight: 34,
-        paddingHorizontal: 12,
-        borderRadius: 999,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: active ? 'rgba(255,77,28,0.16)' : 'rgba(245,245,240,0.04)',
-        borderWidth: 1,
-        borderColor: active ? colors.accentBorder : colors.border,
-      }}
-    >
-      <Text
-        style={{
-          fontFamily: fonts.bodySemi,
-          fontSize: 12,
-          color: active ? colors.text : colors.textMuted,
-          textTransform: 'capitalize',
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function WatchlistRow({
-  entry,
-  onPress,
-  onToggleWatched,
-  onTogglePriority,
-  onRemove,
-  onShare,
-}: {
-  entry: WatchlistEntry & { title: NonNullable<WatchlistEntry['title']> };
-  onPress: () => void;
-  onToggleWatched: () => void;
-  onTogglePriority: () => void;
-  onRemove: () => void;
-  onShare: () => void;
-}) {
-  const { t } = useTranslation();
-  const display = toTitleDisplay(entry.title);
-  const watched = !!entry.item.watchedAt;
-  const primaryService =
-    display.services[0] ?? t('watchlist.availabilityUnknown', 'Availability unknown');
-  const isSeries = display.kind === 'tv';
-  const typeLabel = isSeries ? t('detail.series', 'Series') : t('detail.movie', 'Movie');
-  const seasonsLabel =
-    isSeries && display.numberOfSeasons
-      ? t('detail.seasons', '{{count}} seasons', { count: display.numberOfSeasons })
-      : null;
-  const [sheetOpen, setSheetOpen] = useState(false);
-
-  const fire = (action: 'mark_watched' | 'mark_top' | 'remove' | 'share' | 'pass') => {
-    track('watchlist_row_action', { action, watched: watched ? 1 : 0 });
-    setSheetOpen(false);
-    if (action === 'mark_watched') onToggleWatched();
-    else if (action === 'mark_top') onTogglePriority();
-    else if (action === 'remove') onRemove();
-    else if (action === 'share') onShare();
-  };
-
-  return (
-    <>
-      <Pressable
-        onPress={onPress}
-        testID="watchlist-row"
-        accessibilityRole="button"
-        accessibilityLabel={`${display.title}, ${watched ? 'watched' : 'saved'}, ${primaryService}. Open details.`}
-        style={({ pressed }) => ({
-          marginHorizontal: 16,
-          marginBottom: 10,
-          borderRadius: 18,
-          borderWidth: 1,
-          borderColor: pressed ? colors.accentBorder : 'rgba(255,77,28,0.1)',
-          backgroundColor: pressed ? 'rgba(255,77,28,0.08)' : 'rgba(245,245,240,0.035)',
-          padding: 12,
-        })}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View
-            style={{
-              width: 52,
-              height: 74,
-              borderRadius: 10,
-              overflow: 'hidden',
-              backgroundColor: display.gradient[0],
-              borderWidth: 1,
-              borderColor: 'rgba(245,245,240,0.08)',
-            }}
-          >
-            {display.posterUrl ? (
-              <Image
-                source={{ uri: display.posterUrl }}
-                style={{ width: '100%', height: '100%' }}
-              />
-            ) : (
-              <View
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  backgroundColor: display.gradient[0],
-                }}
-              />
-            )}
-          </View>
-
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text
-              style={{
-                fontFamily: fonts.bodyMedium,
-                fontSize: 17,
-                color: colors.text,
-                lineHeight: 21,
-                marginBottom: 3,
-              }}
-              numberOfLines={2}
-            >
-              {display.title}
-            </Text>
-            <Text
-              style={{
-                fontSize: 11,
-                color: 'rgba(245,245,240,0.42)',
-                marginBottom: 7,
-              }}
-              numberOfLines={1}
-            >
-              {[display.year, seasonsLabel ?? display.runtime].filter(Boolean).join(' · ')}
-            </Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              <Badge label={typeLabel} accent />
-              <Badge label={watched ? t('watchlist.badgeWatched', 'Watched') : primaryService} />
-              {entry.item.priority === 'top' && (
-                <Badge label={t('watchlist.badgeTop', 'Top pick')} />
-              )}
-            </View>
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('watchlist.openActions', 'Open actions for {{title}}', {
-              title: display.title,
-            })}
-            hitSlop={10}
-            onPress={(e) => {
-              e.stopPropagation();
-              setSheetOpen(true);
-            }}
-            style={({ pressed }) => ({
-              width: 36,
-              height: 36,
-              borderRadius: 18,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: pressed ? 'rgba(255,255,255,0.08)' : 'transparent',
-            })}
-          >
-            <MoreVertical color="rgba(245,245,240,0.55)" size={18} strokeWidth={2.1} />
-          </Pressable>
-        </View>
-      </Pressable>
-
-      <Modal
-        visible={sheetOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSheetOpen(false)}
-      >
-        <Pressable
-          accessibilityLabel={t('common.back', 'Dismiss')}
-          onPress={() => setSheetOpen(false)}
-          style={{
-            flex: 1,
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            justifyContent: 'flex-end',
-          }}
-        >
-          <Pressable
-            onPress={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: colors.surface,
-              borderTopLeftRadius: 24,
-              borderTopRightRadius: 24,
-              borderWidth: 1,
-              borderColor: 'rgba(255,77,28,0.12)',
-              paddingHorizontal: 16,
-              paddingTop: 10,
-              paddingBottom: 34,
-              gap: 8,
-            }}
-          >
-            <View
-              style={{
-                alignSelf: 'center',
-                width: 36,
-                height: 4,
-                borderRadius: 2,
-                backgroundColor: 'rgba(255,255,255,0.18)',
-                marginBottom: 6,
-              }}
-            />
-            <Text
-              style={{
-                fontFamily: fonts.display,
-                fontSize: 19,
-                color: colors.text,
-                textAlign: 'center',
-                paddingBottom: 10,
-              }}
-              numberOfLines={1}
-            >
-              {display.title}
-            </Text>
-            <SheetAction
-              label={
-                watched
-                  ? t('watchlist.sheet.markUnwatched', 'Mark unwatched')
-                  : t('watchlist.sheet.markWatched', 'Mark watched')
-              }
-              onPress={() => fire('mark_watched')}
-            />
-            <SheetAction
-              label={
-                entry.item.priority === 'top'
-                  ? t('watchlist.sheet.removeTop', 'Remove top pick')
-                  : t('watchlist.sheet.markTop', 'Mark as top pick')
-              }
-              onPress={() => fire('mark_top')}
-            />
-            <SheetAction
-              label={t('watchlist.sheet.share', 'Share')}
-              onPress={() => fire('share')}
-            />
-            <SheetAction
-              label={t('watchlist.sheet.remove', 'Remove from watchlist')}
-              onPress={() => fire('remove')}
-              danger
-            />
-            <SheetAction
-              label={t('watchlist.sheet.cancel', 'Cancel')}
-              onPress={() => fire('pass')}
-              subtle
-            />
-          </Pressable>
-        </Pressable>
-      </Modal>
-    </>
-  );
-}
-
-function SheetAction({
-  label,
-  onPress,
-  danger = false,
-  subtle = false,
-}: {
-  label: string;
-  onPress: () => void;
-  danger?: boolean;
-  subtle?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: 58,
-        borderRadius: 16,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: pressed ? 'rgba(255,255,255,0.08)' : 'rgba(245,245,240,0.05)',
-        borderWidth: 1,
-        borderColor: danger ? 'rgba(224,92,75,0.34)' : colors.border,
-      })}
-    >
-      <Text
-        style={{
-          fontFamily: fonts.bodySemi,
-          fontSize: 16,
-          color: danger ? colors.left : subtle ? colors.textMuted : colors.text,
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function Badge({ label, accent = false }: { label: string; accent?: boolean }) {
-  return (
-    <View
-      style={{
-        alignSelf: 'flex-start',
-        backgroundColor: accent ? 'rgba(255,77,28,0.16)' : 'rgba(255,255,255,0.07)',
-        paddingHorizontal: 7,
-        paddingVertical: 2,
-        borderRadius: 6,
-        borderWidth: 1,
-        borderColor: accent ? 'rgba(255,77,28,0.32)' : 'rgba(245,245,240,0.08)',
-      }}
-    >
-      <Text
-        style={{
-          fontSize: 9,
-          fontFamily: fonts.bodySemi,
-          color: accent ? 'rgba(255,150,120,0.95)' : 'rgba(245,245,240,0.5)',
-          maxWidth: 180,
-          textTransform: accent ? 'uppercase' : 'none',
-          letterSpacing: accent ? 0.3 : 0,
-        }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
     </View>
   );
 }

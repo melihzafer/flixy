@@ -1,14 +1,16 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, Clapperboard, Link2, Share2, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { TitleDisplay } from '../features/catalogue/display';
 import { buildShareMessage, copyText, shareTitleMessage } from '../lib/share';
 import { colors, fonts, radii, spacing } from '../theme/tokens';
 import { Text } from './Text';
+import { WebModal } from './WebModal';
 
 type ShareCardModalProps = {
   visible: boolean;
@@ -32,24 +34,51 @@ export function ShareCardModal({
   const { t } = useTranslation();
   const [shared, setShared] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCopiedTimer = useCallback(() => {
+    if (copiedTimer.current) {
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = null;
+    }
+  }, []);
+
+  // "Copied!" 2 sn sonra geri döner; modal kapanınca/unmount olunca timer temizlenir.
+  const flashCopied = useCallback(() => {
+    clearCopiedTimer();
+    setCopied(true);
+    copiedTimer.current = setTimeout(() => {
+      copiedTimer.current = null;
+      setCopied(false);
+    }, 2000);
+  }, [clearCopiedTimer]);
 
   useEffect(() => {
     if (!visible) {
+      clearCopiedTimer();
       setShared(false);
       setCopied(false);
+      setError(null);
     }
-  }, [visible]);
+  }, [visible, clearCopiedTimer]);
+
+  useEffect(() => clearCopiedTimer, [clearCopiedTimer]);
 
   if (!display) return null;
 
-  const message = buildShareMessage(display.title, display.year, {
-    webUrl: shareUrl ?? '',
-    trailerUrl,
-  });
+  const message = buildShareMessage(
+    display.title,
+    display.year,
+    { webUrl: shareUrl ?? '', trailerUrl },
+    (key, fallback, options) => t(key, { defaultValue: fallback, ...options }) as string,
+  );
 
   const handleShare = async () => {
+    setError(null);
     const outcome = await shareTitleMessage({
-      title: `Flixy: ${display.title}`,
+      title: t('share.subject', { defaultValue: 'Flixy: {{title}}', title: display.title }),
       message,
       url: shareUrl ?? '',
     });
@@ -59,31 +88,41 @@ export function ShareCardModal({
     } else if (outcome === 'copied') {
       // Desktop web without navigator.share: the message went to the
       // clipboard instead — surface that on the copy row.
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      flashCopied();
+      onShared?.();
+    } else if (outcome === 'failed') {
+      setError(t('share.failed', 'Could not share. Please try again.'));
     }
+    // 'dismissed': kullanıcı kendi kapattı, hata göstermeye gerek yok.
   };
 
   const handleCopyLink = async () => {
     if (!shareUrl) return;
+    setError(null);
     const ok = await copyText(shareUrl);
     if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+      flashCopied();
+      onShared?.();
+    } else setError(t('share.copyFailed', 'Could not copy the link.'));
   };
 
+  const sharedLabel = shared ? t('share.shared', 'Shared!') : t('share.viaApps', 'Share via apps');
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <WebModal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={[styles.sheet, { paddingBottom: spacing[5] + insets.bottom }]}
+          onPress={(e) => e.stopPropagation()}
+          accessibilityViewIsModal
+        >
           {/* Close handle */}
           <View style={styles.handleBar} />
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close share card"
-            hitSlop={12}
+            accessibilityLabel={t('share.close', 'Close share card')}
+            hitSlop={6}
             onPress={onClose}
             style={styles.closeButton}
           >
@@ -91,6 +130,7 @@ export function ShareCardModal({
           </Pressable>
 
           {/* Share card preview */}
+          <Text style={styles.previewLabel}>{t('share.preview', 'Preview')}</Text>
           <View style={styles.card}>
             {display.posterUrl ? (
               <Image
@@ -171,20 +211,22 @@ export function ShareCardModal({
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={t('share.viaApps', 'Share via apps')}
+              accessibilityLabel={sharedLabel}
+              accessibilityLiveRegion="polite"
               onPress={handleShare}
               style={({ pressed }) => [styles.primaryAction, pressed && styles.actionPressed]}
             >
               <Share2 size={18} color={colors.onAccent} strokeWidth={2.3} />
-              <Text style={styles.primaryActionText}>
-                {shared ? t('share.shared', 'Shared!') : t('share.viaApps', 'Share via apps')}
-              </Text>
+              <Text style={styles.primaryActionText}>{sharedLabel}</Text>
             </Pressable>
 
             {shareUrl ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={t('share.copyLink', 'Copy link')}
+                accessibilityLabel={
+                  copied ? t('share.copied', 'Copied!') : t('share.copyLink', 'Copy link')
+                }
+                accessibilityLiveRegion="polite"
                 onPress={handleCopyLink}
                 style={({ pressed }) => [styles.secondaryAction, pressed && styles.actionPressed]}
               >
@@ -199,9 +241,19 @@ export function ShareCardModal({
               </Pressable>
             ) : null}
           </View>
+
+          {error ? (
+            <Text
+              style={styles.errorText}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+            >
+              {error}
+            </Text>
+          ) : null}
         </Pressable>
       </Pressable>
-    </Modal>
+    </WebModal>
   );
 }
 
@@ -217,7 +269,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radii.xl,
     paddingHorizontal: spacing[5],
     paddingTop: spacing[3],
-    paddingBottom: spacing[8],
     gap: spacing[4],
   },
   handleBar: {
@@ -230,11 +281,11 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     position: 'absolute',
-    top: spacing[4],
-    right: spacing[4],
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    top: spacing[2],
+    right: spacing[3],
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(245,245,240,0.06)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -322,6 +373,19 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontFamily: fonts.bodyMedium,
     fontSize: 12,
+  },
+  previewLabel: {
+    color: colors.textDim,
+    fontFamily: fonts.bodySemi,
+    fontSize: 11,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  errorText: {
+    color: colors.danger,
+    fontFamily: fonts.bodyMedium,
+    fontSize: 13,
+    textAlign: 'center',
   },
   actions: {
     gap: spacing[3],

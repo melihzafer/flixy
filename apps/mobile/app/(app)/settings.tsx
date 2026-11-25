@@ -11,7 +11,7 @@ import {
   Shield,
   Ticket,
   Tv,
-  UserCircle2,
+  type UserCircle2,
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
@@ -90,7 +90,13 @@ export default function Settings() {
             <Text style={styles.setupEyebrow}>{t('settings.setupEyebrow', 'TONIGHT PROFILE')}</Text>
             <Text style={styles.setupTitle}>{display.profileSummary}</Text>
           </View>
-          <View style={styles.setupBadge}>
+          <View
+            accessible
+            accessibilityLabel={t('settings.setupBadgeA11y', '{{count}} of 4 preferences set', {
+              count: setupCount,
+            })}
+            style={styles.setupBadge}
+          >
             <Text style={styles.setupBadgeText}>{setupCount}/4</Text>
           </View>
         </View>
@@ -115,9 +121,9 @@ export default function Settings() {
 
       <SettingsGroup title={t('settings.account')}>
         <SettingsRow
-          label="Flixy plan"
+          label={t('settings.flixyPlan', 'Flixy plan')}
           value={PLAN_NAMES[entitlementSnapshot?.plan_id ?? 'free']}
-          subtitle="Discovery access and smarter features"
+          subtitle={t('settings.flixyPlanSub', 'Discovery access and smarter features')}
           onPress={() => open('subscription', '/(app)/paywall')}
         />
         <SettingsRow
@@ -129,21 +135,8 @@ export default function Settings() {
           onPress={() => open('promo', '/(app)/settings-promo')}
         />
         <SettingsRow
-          label={t('settings.profileSummary', 'Profile summary')}
-          value={display.profileSummary}
-          subtitle={t('settings.profileSummarySub', 'Edit display name and handle')}
-          leading={<SettingsIcon Icon={UserCircle2} tone="accent" />}
-          accessibilityLabel={`${t('settings.profileSummary')}, ${display.profileSummary}`}
-          onPress={() => open('edit_profile', '/(app)/edit-profile')}
-          valueNumberOfLines={2}
-        />
-        <SettingsRow
           label={t('settings.accountManagement', 'Account management')}
-          value={
-            profile?.is_anonymous
-              ? t('profile.row.accountPreview', 'Preview')
-              : PLAN_NAMES[entitlementSnapshot?.plan_id ?? 'free']
-          }
+          value={profile?.is_anonymous ? t('profile.row.accountPreview', 'Preview') : undefined}
           subtitle={t('settings.accountManagementSub', 'Sign-in, password, subscription')}
           leading={<SettingsIcon Icon={Shield} />}
           onPress={() => open('account', '/(app)/settings-account')}
@@ -158,15 +151,6 @@ export default function Settings() {
           leading={<SettingsIcon Icon={Globe2} />}
           accessibilityLabel={`${t('settings.region')}, ${display.regionText}`}
           onPress={() => open('region', '/(app)/settings-region')}
-          valueNumberOfLines={1}
-        />
-        <SettingsRow
-          label={t('settings.language')}
-          value={display.languageText}
-          subtitle={t('settings.languageSub', 'App language')}
-          leading={<SettingsIcon Icon={Languages} />}
-          accessibilityLabel={`${t('settings.language')}, ${display.languageText}`}
-          onPress={() => open('language', '/(app)/settings-language')}
           valueNumberOfLines={1}
         />
         <SettingsRow
@@ -188,6 +172,18 @@ export default function Settings() {
           accessibilityLabel={`${t('settings.genres')}, ${display.genresSummary}`}
           onPress={() => open('genres', '/(app)/settings-genres')}
           valueNumberOfLines={2}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t('settings.languageSection', 'Language')}>
+        <SettingsRow
+          label={t('settings.language')}
+          value={display.languageText}
+          subtitle={t('settings.languageSub', 'App language')}
+          leading={<SettingsIcon Icon={Languages} />}
+          accessibilityLabel={`${t('settings.language')}, ${display.languageText}`}
+          onPress={() => open('language', '/(app)/settings-language')}
+          valueNumberOfLines={1}
         />
         <SettingsRow
           testID="settings-content-languages-row"
@@ -214,7 +210,7 @@ export default function Settings() {
       <SettingsGroup title={t('settings.about')}>
         <SettingsRow
           label={t('settings.version')}
-          value={Constants.expoConfig?.version ?? 'dev'}
+          value={Constants.expoConfig?.version || undefined}
           leading={<SettingsIcon Icon={FileText} />}
         />
         <SettingsRow

@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 import type {
   AvailabilityRefreshTarget,
   ContentType,
@@ -299,7 +300,7 @@ function mapAvailabilityList(input: {
   kind: ContentType;
   region: string;
   offerType: OfferType;
-  providers?: TmdbProvider[];
+  providers?: TmdbProvider[] | undefined;
   deepLink: string | null;
   observedAt: string;
 }): PlannedAvailabilityRow[] {

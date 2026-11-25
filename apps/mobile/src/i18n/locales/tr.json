@@ -1,7 +1,11 @@
 {
   "app": {
     "name": "Flixy",
-    "tagline": "Kaydır. Keşfet. İzle."
+    "tagline": "Kaydır. Keşfet. İzle.",
+    "configError": {
+      "title": "Uygulama yapılandırma hatası",
+      "body": "Bu sürümde sunucu yapılandırması eksik. Lütfen uygulamayı güncelleyin veya destekle iletişime geçin."
+    }
   },
   "smoke": {
     "ready": "Önyükleme başarılı"
@@ -55,19 +59,53 @@
       "invalidCredentials": "E-posta veya parola hatalı.",
       "network": "Bağlantı yok. Ağını kontrol edip tekrar dene.",
       "oauth": "Google girişi tamamlanamadı. Tekrar dene.",
-      "anonymousPreview": "Önizleme başlatılamadı. Tekrar denemek için keşfet düğmesine dokun."
-    }
+      "anonymousPreview": "Önizleme başlatılamadı. Tekrar denemek için keşfet düğmesine dokun.",
+      "emailExists": "Bu e-posta ile zaten bir hesap var.",
+      "accountNotFound": "Bu e-posta ile kayıtlı hesap bulunamadı.",
+      "incorrectPassword": "Parola yanlış.",
+      "googleStartFailed": "Google ile giriş başlatılamadı.",
+      "googleNoEmail": "Google girişi bir e-posta adresi döndürmedi.",
+      "newPasswordRequired": "Lütfen yeni bir parola girin.",
+      "notAuthenticated": "Oturum açmadınız.",
+      "notConfigured": "Bu sürümde giriş kullanılamıyor. Lütfen uygulamayı güncelleyin veya destekle iletişime geçin.",
+      "samePassword": "Yeni şifren mevcut şifrenden farklı olmalı."
+    },
+    "resetPasswordCheckEmail": "Sıfırlama bağlantısı için e-postanı kontrol et.",
+    "resetPasswordSendLink": "Sıfırlama bağlantısı gönder",
+    "resetPasswordEmailSubtitle": "E-postanı gir, şifreni sıfırlaman için sana bir bağlantı gönderelim.",
+    "resetPasswordRequestFailed": "Sıfırlama bağlantısı gönderilemedi. Bağlantını kontrol edip tekrar dene.",
+    "resetPasswordLocalFailed": "Şifre sıfırlanamadı. E-postayı kontrol edip tekrar dene.",
+    "resetPasswordNeutralSent": "Bu e-posta ile kayıtlı bir hesap varsa sıfırlama bağlantısı gönderdik. Gelen kutunu kontrol et.",
+    "passwordHint": "En az 8 karakter",
+    "resendEmail": "Onay e-postasını tekrar gönder",
+    "resendEmailIn": "{{seconds}} sn sonra tekrar gönder",
+    "resendEmailSent": "Onay e-postası tekrar gönderildi.",
+    "browseExplain": "Göz atarken seçimlerin yalnızca bu telefonda kalır. Cihazlar arasında eşitlemek için hesap oluştur.",
+    "changePasswordTitle": "Şifreyi değiştir",
+    "changePasswordSubtitle": "Flixy hesabın için yeni bir şifre seç. Giriş yaptığın tüm cihazlarda geçerli olur.",
+    "signOutConfirmTitle": "Flixy'den çıkış yapılsın mı?",
+    "signOutConfirmPreview": "Önizleme kullanıcısı olarak geziyorsun. İzleme listeni ve seçimlerini korumak istiyorsan önce kaydol; çıkış yaptıktan sonra geri getirilemeyebilir.",
+    "signOutConfirmBody": "İzleme listen ve seçimlerin hesabında saklı kalır. İstediğin zaman tekrar giriş yapıp kaldığın yerden devam edebilirsin.",
+    "currentPassword": "Mevcut parola",
+    "currentPasswordRequired": "Mevcut parolanı gir.",
+    "passwordChanged": "Parola güncellendi.",
+    "changePasswordCta": "Parolayı güncelle"
   },
   "common": {
     "back": "Geri",
     "continue": "Devam et",
     "done": "Tamam",
     "getStarted": "Başla",
-    "skip": "Atla",
-    "save": "Kaydet",
     "loading": "Yükleniyor…",
     "retry": "Tekrar dene",
-    "comingSoon": "Çok yakında"
+    "comingSoon": "Çok yakında",
+    "cancel": "Vazgeç",
+    "discardTitle": "Değişiklikler silinsin mi?",
+    "discardBody": "Kaydedilmemiş değişikliklerin kaybolacak.",
+    "discard": "Vazgeç ve sil",
+    "keepEditing": "Düzenlemeye devam et",
+    "dismiss": "Kapat",
+    "close": "Kapat"
   },
   "deck": {
     "title": "Keşfet",
@@ -120,7 +158,12 @@
       "clearFilters": "Tüm filtreleri temizle ve tekrar dene",
       "retryCatalogue": "Canlı kataloğu tekrar yükle",
       "changeServices": "Seçili servisleri değiştirmek için filtreleri aç",
-      "openDeckFilters": "Deste filtrelerini aç"
+      "openDeckFilters": "Deste filtrelerini aç",
+      "retryPicks": "Önerileri yeniden yüklemeyi dene",
+      "openWatchlist": "İzleme listeni aç",
+      "openTrailers": "Fragmanları aç",
+      "resetFilters": "Deste filtrelerini sıfırla ve tekrar dene",
+      "swipeHint": "Kaydetmek için sağa, geçmek için sola, izledim olarak işaretlemek için aşağı kaydırın. Daha fazlası için eylemler menüsünü kullanın."
     },
     "empty": {
       "filteredTitle": "Filtrelerin çok dar.",
@@ -138,7 +181,51 @@
       "defaultHint": "Filtrelerini genişlet veya izleme listeni kontrol et.",
       "clearFilters": "Filtreleri temizle",
       "filters": "Filtreler",
-      "reset": "Sıfırla"
+      "reset": "Sıfırla",
+      "serviceHintV2": "Bölgende bu platformlar için henüz öneri yok. Daha fazla platform eklemeyi dene.",
+      "unreachableTitle": "Öneriler şu an yüklenemiyor",
+      "unreachableHint": "Yeni öneriler yüklenemedi. Bağlantını kontrol edip tekrar dene.",
+      "exhaustedHintV2": "Şimdilik elimizdeki tüm önerileri kaydırdın. Yeni yapımlar gelene kadar izleme listene göz at ya da birkaç fragman izle.",
+      "openWatchlist": "İzleme listesini aç",
+      "tryTrailers": "Fragmanları izle"
+    },
+    "editForYouFilter": "For You modu açık",
+    "toggleBlindDate": "Sürpriz seçim modunu aç/kapat",
+    "openTrailers": "Fragmanları aç",
+    "blindDateHook": "GÖRMEK İÇİN DOKUN",
+    "blindDateTitle": "Gizemli Seçim",
+    "syncingCount_one": "{{count}} kaydırma senkronize ediliyor…",
+    "syncingCount_other": "{{count}} kaydırma senkronize ediliyor…",
+    "offlineStatus": "Çevrimdışı · kaydırmaların bu cihaza kaydediliyor",
+    "openFiltersActive": "Filtreleri aç, {{count}} aktif",
+    "premiumHint": "Premium özellik",
+    "loadingSlow": "Bu her zamankinden uzun sürüyor.",
+    "sessionError": {
+      "title": "Akışın başlatılamadı.",
+      "body": "Bağlantını kontrol et, sonra yeni bir keşif oturumu açmayı dene."
+    },
+    "error": {
+      "loadFailed": "Önerilerin yüklenemedi. Lütfen birazdan tekrar dene.",
+      "offline": "Çevrimdışı görünüyorsun. Yeniden bağlanıp tekrar dene.",
+      "showDetails": "Ayrıntılar",
+      "hideDetails": "Ayrıntıları gizle"
+    },
+    "swipeFailed": "Kaydırma kaydedilemedi. Lütfen tekrar dene.",
+    "undoPassed": "{{title}} geçildi",
+    "undoSeen": "{{title}} izlendi",
+    "undoSaved": "{{title}} kaydedildi",
+    "complete": {
+      "timeHM": "{{h}}sa {{m}}dk",
+      "timeMS": "{{m}}dk {{s}}sn",
+      "timeS": "{{s}}sn",
+      "explorePlans": "Flixy planlarını keşfet",
+      "titleToday": "Bugünkü akışın tamamlandı.",
+      "titleDone": "Bu akış tamamlandı.",
+      "nextIn": "Bir sonraki günlük akışın {{time}} sonra açılıyor. Hazır olduğunda sınırsız keşfin kilidini aç.",
+      "nextReady": "Bir sonraki günlük akışın hazır! Hemen yeni bir akış başlat.",
+      "bodyDone": "Yeni bir akış başlat, seçimlerine göz at ya da sınırsız keşfin kilidini aç.",
+      "startAnother": "Yeni akış başlat",
+      "openWatchlist": "İzleme listesini aç"
     }
   },
   "watchlist": {
@@ -174,7 +261,8 @@
       "markTop": "Öne çıkan yap",
       "removeTop": "Öne çıkanı kaldır",
       "remove": "İzleme listesinden kaldır",
-      "cancel": "İptal"
+      "cancel": "İptal",
+      "share": "Paylaş"
     },
     "decisionTitle": "Bu akşam ne izliyoruz?",
     "decisionSubtitle": "Karar vermeye hazır {{count}} izlenmemiş başlık var.",
@@ -230,7 +318,20 @@
       "voteMany": "{{count}} oy",
       "noMatches": "Henüz ortak seçim yok",
       "noMatchesHint": "Bağlamı genişletip tekrar deneyin veya daha fazla başlık seçin.",
-      "startAgain": "Tekrar başlat"
+      "startAgain": "Tekrar başlat",
+      "discardTitle": "Bu tur silinsin mi?",
+      "discardBody": "Şu ana kadarki herkesin seçimleri kaybolacak. Bu işlem geri alınamaz.",
+      "discardKeep": "Devam et",
+      "discardConfirm": "Sil",
+      "titlesCount": "{{count}} yapım",
+      "refine": "Filtrele",
+      "refineActive": "Filtrele ({{count}})",
+      "pickForMe": "Benim için seç",
+      "pickAgain": "Başka birini seç",
+      "tonightsPick": "Bu akşamın seçimi",
+      "shareTitle": "{{title}} yapımını paylaş",
+      "smallPool": "Sadece birkaç yapım uyuyor, bu yüzden yeniden karıştırınca tekrar edecek. Daha fazla çeşitlilik için filtreleri genişlet.",
+      "noPoolRuntimeHint": "Süresi bilinmeyen filmler süre filtresiyle gizlenir. \"Her süre\" seçeneğini veya başka bir servisi dene."
     },
     "filter": {
       "all": "Tümü",
@@ -238,7 +339,86 @@
       "watched": "İzlenen",
       "movies": "Filmler",
       "series": "Diziler"
-    }
+    },
+    "roulettePick": "Rulet seçimi",
+    "triageShort": "Ayıkla",
+    "removedToast": "İzleme listesinden kaldırıldı",
+    "removeFailed": "Bu içerik kaldırılamadı. Lütfen tekrar dene.",
+    "undo": "Geri al",
+    "undoFailed": "İçerik geri yüklenemedi.",
+    "triage": {
+      "title": "Listeyi Ayıkla",
+      "left_one": "{{count}} kaldı",
+      "left_other": "{{count}} kaldı",
+      "legend": {
+        "priority": "Öncelikli",
+        "keep": "Kalsın",
+        "watched": "İzlendi",
+        "remove": "Kaldır"
+      },
+      "overlay": {
+        "priority": "Öncelikli",
+        "keep": "Kalsın",
+        "watched": "İzlendi",
+        "removed": "Kaldırıldı"
+      },
+      "clearTitle": "Liste Temiz!",
+      "clearBody": "Kayıtlı tüm içerikleri ayıkladın. İzleme listen temiz ve kullanıma hazır.",
+      "backToWatchlist": "İzleme Listesine Dön",
+      "triageLoading": "Liste öğeleri yükleniyor…",
+      "removedToast": "İzleme listesinden kaldırıldı",
+      "undo": "Geri al",
+      "undoFailed": "İçerik geri yüklenemedi.",
+      "actionFailed": "Kaydedilemedi. Lütfen tekrar dene.",
+      "progress": "{{total}} içinden {{done}} ayrıldı",
+      "left": "{{count}} kaldı"
+    },
+    "rouletteEmptyTitle": "Rulet Havuzu Boş",
+    "rouletteEmptyFiltered": "Aktif filtrelerine uyan izlenmemiş bir yapım yok. Sekmeleri sıfırlamayı dene!",
+    "rouletteEmpty": "Önce izleme listene birkaç yapım ekle!",
+    "rouletteSpinning": "Eşleşme seçiliyor…",
+    "rouletteWinner": "Bu Akşam Bunu İzle!",
+    "spinning": "Dönüyor…",
+    "spinAgain": "Tekrar Çevir",
+    "triageLoading": "Bekleyen yapımlar yükleniyor…",
+    "filterSort": "Filtrele ve sırala",
+    "sortLabel": "Sırala",
+    "sortRecent": "Son eklenen",
+    "sortAz": "A'dan Z'ye",
+    "sortYear": "En yeni çıkış",
+    "sortRating": "En yüksek puanlı",
+    "genresLabel": "Türler",
+    "servicesLabel": "Servisler",
+    "clearFilters": "Temizle",
+    "applyFilters": "Uygula",
+    "noMatches": "Filtrelerine uyan yapım yok. Tüm izleme listeni görmek için filtreleri temizle.",
+    "actionFailed": "Kaydedilemedi. Lütfen tekrar dene.",
+    "watchedToast": "İzlendi olarak işaretlendi",
+    "unwatchedToast": "Kayıtlı listene geri taşındı",
+    "topOnToast": "Favorilere eklendi",
+    "topOffToast": "Favorilerden çıkarıldı",
+    "moreToUndo": "{{count}} işlem daha geri alınabilir",
+    "showAll": "Tümünü göster",
+    "rouletteEmptyWatched": "Rulet henüz izlemediğin yapımlardan seçer. Çevirmek için Tümü'ne geç.",
+    "rouletteNoMatch": "Filtrelerine uyan izlenmemiş yapım yok.",
+    "rouletteAllWatched": "Kaydettiğin her şeyi izledin. Çevirmek için yeni yapım ekle.",
+    "sectionUnresolved": "Kullanılamıyor",
+    "unresolvedTitle": "Yapım kullanılamıyor",
+    "unresolvedHint": "Hâlâ yükleniyor olabilir ya da artık katalogda yok.",
+    "filterSortActive": "Filtre ve sıralama, {{count}} etkin",
+    "filtersActive_one": "{{count}} filtre etkin",
+    "filtersActive_other": "{{count}} filtre etkin",
+    "typeLabel": "Tür",
+    "chipSelected": "{{label}}, seçili",
+    "rowLabelSaved": "{{title}}, kayıtlı, {{service}}",
+    "rowLabelWatched": "{{title}}, izlendi, {{service}}",
+    "noPoster": "Afiş yok",
+    "viewDetails": "Ayrıntıları gör",
+    "emptyCta": "Kaydırmaya başla",
+    "emptyTopHint": "Keşfet'te bir filmi yukarı kaydır ya da yapımın menüsünden \"Favori yap\" seçeneğini kullan.",
+    "decisionTogetherPicks": "Kişi başı {{count}} seçim",
+    "sortMine": "Puanım, önce yüksek",
+    "sortMineAsc": "Puanım, önce düşük"
   },
   "detail": {
     "notFound": "Bulunamadı",
@@ -258,20 +438,55 @@
       "rent": "Kirala",
       "buy": "Satın al",
       "free": "Ücretsiz"
-    }
+    },
+    "share": "Bu yapımı Flixy ile paylaş",
+    "seasonCount": "{{count}} sezon",
+    "seasonCount_plural": "{{count}} sezon",
+    "episodeCount": "{{count}} bölüm",
+    "episodeCount_plural": "{{count}} bölüm",
+    "loadFailed": "Bu yapım yüklenemedi",
+    "loadFailedHint": "Bağlantını kontrol edip tekrar dene.",
+    "notFoundHint": "Bu yapım kaldırılmış olabilir ya da bağlantı güncel değil.",
+    "saved": "Kaydedildi",
+    "a11y": {
+      "pass": "Bu yapımı geç",
+      "save": "Bu yapımı kaydet",
+      "unsave": "Kaydedildi. İzleme listesinden çıkarmak için dokun",
+      "top": "Bu yapımı en iyi seçim olarak işaretle",
+      "untop": "En iyi seçim. Kaldırmak için dokun",
+      "seen": "Bu yapımı izlendi olarak işaretle",
+      "unseen": "İzlendi. İzlenmedi olarak işaretlemek için dokun",
+      "openService": "{{service}} uygulamasını aç ({{offer}})"
+    },
+    "feedback": {
+      "passed": "Geçildi",
+      "saved": "İzleme listene kaydedildi",
+      "top": "En iyi seçim olarak işaretlendi",
+      "topRemoved": "En iyi seçimlerden çıkarıldı",
+      "seen": "İzlendi olarak işaretlendi",
+      "unseen": "İzlenmedi olarak işaretlendi"
+    },
+    "actionFailed": "Bir şeyler ters gitti. Lütfen tekrar dene.",
+    "imdb": "IMDb",
+    "rtScore": "RT Puanı",
+    "genre": "Tür",
+    "synopsis": "Özet",
+    "noSynopsis": "Özet bulunamadı.",
+    "more": "Devamı",
+    "less": "Daha az",
+    "scoreUnavailable": "mevcut değil",
+    "playTrailer": "Fragmanı oynat",
+    "trailerPlayError": "Fragman burada oynatılamadı.",
+    "trailerMissing": "Henüz bir fragman yok.",
+    "searchTrailer": "YouTube'da fragman ara",
+    "cast": "Oyuncular",
+    "castEmpty": "Oyuncu bilgisi henüz yok.",
+    "regionFallback": "Bölgende ({{region}}) henüz izlenemiyor. Diğer bölgeler gösteriliyor.",
+    "noAvailability": "Bölgen için henüz izleme seçeneği yok.",
+    "noLinkHint": "Soluk görünen servislerin henüz doğrudan bağlantısı yok.",
+    "openServiceError": "{{service}} şu an açılamıyor."
   },
   "filters": {
-    "title": "Filtreler",
-    "open": "Filtreler",
-    "mood": "Ruh hali",
-    "moodAny": "Hepsi",
-    "kind": "Tür",
-    "years": "Yıllar",
-    "allYears": "Tümü",
-    "lastYears": "Son 10 yıl",
-    "classics": "2000 öncesi",
-    "reset": "Sıfırla",
-    "apply": "Uygula",
     "sheetTitle": "Ne izlemek istersin?",
     "sectionForYou": "Senin için",
     "forYouLabel": "Senin için",
@@ -339,6 +554,24 @@
       "emotional": "Duygusal",
       "funny": "Komik",
       "surreal": "Sürreal"
+    },
+    "sectionHiddenGenres": "Asla gösterilmeyecek türler",
+    "sectionLanguages": "Özgün dil",
+    "sectionHiddenLanguages": "Asla gösterilmeyecek diller",
+    "sectionRuntime": "Süre",
+    "close": "Filtreleri kapat",
+    "premiumNote": "Ruh hali, tarz, ülke ve yayın dönemi Premium filtrelerdir.",
+    "premiumCta": "Premium'u gör",
+    "forYouIgnores": "Sana Özel; tarz ve ülke seçimlerini yok sayar. Kullanmak için kapat.",
+    "sectionMoodHint": "Hazır tarifler: tek dokunuşla tür, süre ve hava belirlenir.",
+    "sectionVibesHint": "Havayı ince ayarla. İstediğin kadar seç.",
+    "pickOneType": "Devam etmek için en az bir içerik türü seç.",
+    "applyWithCount": "Filtreleri uygula ({{count}})",
+    "runtimeRanges": {
+      "any": "Herhangi bir süre",
+      "short": "90 dk altı",
+      "feature": "90–150 dk",
+      "long": "150 dk üstü"
     }
   },
   "trailers": {
@@ -352,7 +585,23 @@
     "addWatchlistA11y": "İzleme listesine ekle",
     "skipA11y": "Bu başlığı geç",
     "shareA11y": "Bu başlığı paylaş",
-    "backA11y": "Keşfet'e dön"
+    "backA11y": "Keşfet'e dön",
+    "unavailableTitle": "Fragman Kullanılamıyor",
+    "unavailableHint": "Bu fragman oynatılamıyor. Sonrakine geç.",
+    "skip": "Geç",
+    "unmuteA11y": "Fragmanın sesini aç",
+    "muteA11y": "Fragmanın sesini kapat",
+    "openDetailsA11y": "{{title}} için ayrıntıları aç",
+    "removeWatchlistA11y": "İzleme listesinden çıkar",
+    "savedToast": "İzleme listesine kaydedildi",
+    "saveFailedToast": "Kaydedilemedi. Tekrar dene.",
+    "undo": "Geri al",
+    "emptyTitle": "Hepsini gördün",
+    "emptyHint": "Filtrelerine uyan yeni fragman şu an yok. Daha fazla öneri için desteye göz at.",
+    "emptyCta": "Desteye dön",
+    "loadMore": "Daha fazla ara",
+    "endHint": "Şimdilik tüm fragmanlar bu kadar. Biraz sonra tekrar bak ya da desteye dön.",
+    "limitToast": "Bugünkü fragman seçimi hakkına ulaştın. Daha fazla kaydetmek için sonra tekrar gel."
   },
   "search": {
     "title": "Ara",
@@ -369,7 +618,13 @@
     "hint": "En az 2 karakter yaz.",
     "empty": "Sonuç yok.",
     "error": "Arama başarısız. Tekrar dene.",
-    "errorHint": "Bağlantını kontrol edip tekrar dene. Canlı arama kullanılamazsa daha küçük bir çevrimdışı set yine görünebilir."
+    "errorHint": "Bağlantını kontrol edip tekrar dene.",
+    "showingPrevious": "Önceki sonuçların gösteriliyor",
+    "recent": "Son aramalar",
+    "removeRecent": "{{query}} aramasını son aramalardan kaldır",
+    "noResultsTip": "Yazımı kontrol et veya daha kısa, daha genel bir başlık dene.",
+    "openDetails": "{{title}} detaylarını aç",
+    "openDetailsYear": "{{title}} detaylarını aç, {{year}}"
   },
   "profile": {
     "title": "Profil",
@@ -450,30 +705,55 @@
     "help": "Yardım & destek",
     "signOut": "Çıkış yap",
     "open": "Aç",
-    "read": "Oku"
+    "read": "Oku",
+    "setupEyebrow": "BU AKŞAM PROFİLİ",
+    "setupCopy": "Bu seçimler Keşfet'i, izlenebilirliği, dili ve hatırlatmaları şekillendirir.",
+    "servicesSub": "Seçtiklerin nerede izlenebilir",
+    "genresSub": "Keşfet'in neleri öne çıkaracağı",
+    "contentLanguages": "İçerik dilleri",
+    "contentLanguagesSub": "Filmler ve diziler için özgün dil",
+    "contentLanguagesAny": "Herhangi bir dil",
+    "contentLanguagesBlocked": "{{count}} engelli",
+    "flixyPlan": "Flixy planı",
+    "flixyPlanSub": "Keşif erişimi ve daha akıllı özellikler",
+    "languageSection": "Dil",
+    "setupBadgeA11y": "4 tercihten {{count}} tanesi ayarlandı"
   },
   "onboarding": {
-    "welcomeTitle": "Flixy'ye hoş geldin",
-    "welcomeSubtitle": "Birkaç dokunuş ve kaydırmaya başlıyorsun.",
-    "welcomeBody": "Nerede izlediğini ve neyi sevdiğini söyle, gerisini biz hallederiz.",
-    "regionTitle": "Nerede izliyorsun?",
-    "regionSubtitle": "Bölge ve dil önerilerini ayarlar.",
     "regionLabel": "Bölge",
     "languageLabel": "Dil",
-    "servicesTitle": "Servislerini seç",
-    "servicesSubtitle": "Sadece izleyebileceğin başlıkları gösteririz.",
-    "servicesHint": "En az {{min}} seç.",
-    "genresTitle": "Neyi seviyorsun?",
-    "genresSubtitle": "3 ile 12 tür seç.",
-    "genresHint": "{{count}} seçili — {{min}} ile {{max}} arasında seç.",
     "coldStartTitle": "Hızlı zevk",
-    "coldStartSubtitle": "Stilini öğrenmemiz için birkaç başlığı kaydır.",
-    "coldStartPlaceholder": "Soğuk başlangıç kaydırmaları kaydırma motoruyla geliyor. Şimdilik devam et.",
     "notificationsTitle": "Haberdar ol",
-    "notificationsSubtitle": "Listendeki bir şey çıktığında haber ver.",
-    "notificationsBody": "Sadece servislerine yeni gelenler ve arkadaş etkinliği için. Ayarlardan istediğin zaman kapatabilirsin.",
-    "notificationsAllow": "Bildirimlere izin ver",
-    "notificationsSkip": "Belki sonra"
+    "notificationsSkip": "Belki sonra",
+    "regionHeadline": "Nereden\nizliyorsun?",
+    "regionHelp": "Bölgendeki izlenebilir yapımları göstermemize yardımcı olur.",
+    "servicesHeadline": "Hangi servislere\nabonesin?",
+    "servicesHelp": "Erişimin olan tüm servisleri seç.",
+    "servicesLoading": "Bölgen için servisler yükleniyor…",
+    "genresHeadline": "Ne izlemeyi\nseversin?",
+    "notificationsHelp": "Yapımlar servislerinden kalktığında ya da sevebileceğin yeni bir şey geldiğinde sana haber vereceğiz.",
+    "notificationsEnable": "Bildirimleri aç",
+    "coldStartHelp": "İçine sinene kaydır. Fazla düşünme.",
+    "coldStartDone": "Zevkin kaydedildi",
+    "coldStartLoading": "İlk kaydırma turun hazırlanıyor…",
+    "coldStartErrorTitle": "Zevk turu yüklenemedi",
+    "coldStartErrorBody": "Bağlantını kontrol edip tekrar dene.",
+    "coldStartSkip": "Şimdilik atla",
+    "coldStartSkipLabel": "Zevk turunu atla",
+    "comingSoon": "Yakında",
+    "regionSaveError": "Seçimin kaydedilemedi. Lütfen tekrar dene.",
+    "coldStartEmptyBody": "Seçimlerin için şu an gösterilecek bir yapım yok. Bu adımı atlayıp devam edebilirsin.",
+    "coldStartHint": "Geçmek için sola, kaydetmek için sağa, izlediysen aşağı kaydır.",
+    "servicesNone": "Yayın servisi kullanmıyorum",
+    "servicesLoadFailed": "Bölgen için servisler yüklenemedi.",
+    "notificationsDenied": "Bildirimler kapalı. İstediğin zaman telefonunun ayarlarından açabilirsin.",
+    "notificationsOpenSettings": "Ayarları aç",
+    "notificationsSaveFailed": "Kaydedilemedi. Lütfen tekrar dene.",
+    "genresHelpOptional": "Daha iyi öneriler için en az {{min}} tür seç ya da şimdilik atla.",
+    "introTitle": "Flixy nasıl çalışır",
+    "introSave": "İzlemek istediğin her şeyi sağa kaydır",
+    "introSkip": "Sana göre olmayanı sola kaydırıp geç",
+    "introList": "İzleme listen sen kaydırdıkça kendiliğinden oluşur"
   },
   "genres": {
     "drama": "Dram",
@@ -491,7 +771,9 @@
     "family": "Aile",
     "adventure": "Macera",
     "history": "Tarih",
-    "music": "Müzik"
+    "music": "Müzik",
+    "war": "Savaş",
+    "western": "Vahşi Batı"
   },
   "settingsPages": {
     "editProfile": {
@@ -505,7 +787,19 @@
       "handleInvalid": "3–20 karakter: küçük harf, rakam veya alt çizgi kullan.",
       "nameRequired": "Görünen ad boş olamaz.",
       "save": "Profili kaydet",
-      "saved": "Profil kaydedildi."
+      "saved": "Profil kaydedildi.",
+      "handleCheckFailed": "Bu kullanıcı adı kontrol edilemedi. Tekrar dene.",
+      "saveFailed": "Profilin kaydedilemedi. Bağlantını kontrol edip tekrar dene.",
+      "avatars": {
+        "film": "Film makarası avatarı",
+        "clapperboard": "Klaket avatarı",
+        "camera": "Kamera avatarı",
+        "ticket": "Bilet avatarı",
+        "star": "Yıldız avatarı",
+        "award": "Ödül avatarı",
+        "tv": "TV avatarı",
+        "sparkles": "Parıltı avatarı"
+      }
     },
     "account": {
       "title": "Hesap",
@@ -517,29 +811,46 @@
       "changePassword": "Parola değiştir",
       "changePasswordValue": "Cihazda",
       "logOut": "Çıkış yap",
-      "signingOut": "Çıkış yapılıyor"
+      "signingOut": "Çıkış yapılıyor",
+      "providerGoogle": "Google",
+      "providerApple": "Apple"
     },
     "language": {
       "title": "Dil",
-      "subtitle": "Uygulama metinlerini ve katalog tercihini kontrol eder."
+      "subtitle": "Uygulama metinlerini ve katalog tercihini kontrol eder.",
+      "loadError": "Dilin yüklenemedi. Bağlantını kontrol et.",
+      "saveError": "Dilin kaydedilemedi. Tekrar denemek için bir dile dokun."
     },
     "region": {
       "title": "Bölge",
-      "subtitle": "Yayın kullanılabilirliği ve katalog alaka düzeyi için kullanılır."
+      "subtitle": "Yayın kullanılabilirliği ve katalog alaka düzeyi için kullanılır.",
+      "loadError": "Bölgen yüklenemedi. Bağlantını kontrol et.",
+      "saveError": "Bölgen kaydedilemedi. Tekrar denemek için bir bölgeye dokun."
     },
     "services": {
       "title": "Yayın servisleri",
       "subtitle": "Güncel tut ki Keşfet sadece izleyebileceğin başlıkları önersin.",
       "save": "Servisleri kaydet",
       "cancel": "İptal",
-      "saving": "Kaydediliyor…"
+      "saving": "Kaydediliyor…",
+      "loadError": "Servislerin yüklenemedi. Bağlantını kontrol et.",
+      "saveError": "Servislerin kaydedilemedi. Tekrar denemek için Kaydet'e dokun.",
+      "minHint": "Kaydetmek için en az bir servis seç."
     },
     "genres": {
       "title": "Favori türler",
       "subtitle": "{{min}}-{{max}} arası seç. Keşfet yine de sürprizlere yer bırakır.",
       "save": "Türleri kaydet",
       "cancel": "İptal",
-      "saving": "Kaydediliyor…"
+      "saving": "Kaydediliyor…",
+      "showMe": "Göster ({{count}})",
+      "neverShow": "Asla gösterme ({{count}})",
+      "tapHint": "Türe dokunarak sırayla değiştir: göster, asla gösterme, kapalı.",
+      "stateShow": "Göster",
+      "stateNever": "Asla gösterme",
+      "stateOff": "Kapalı",
+      "needMore": "Kaydetmek için en az {{min}} tür seç (şu an {{count}}).",
+      "saveError": "Türlerin kaydedilemedi. Tekrar denemek için Kaydet'e dokun."
     },
     "notifications": {
       "title": "Bildirimler",
@@ -548,7 +859,8 @@
       "pushSub": "Yeni kullanılabilirlik ve izleme listesi hatırlatıcıları.",
       "email": "E-posta",
       "emailComingSoon": "E-posta özetleri çok yakında.",
-      "frequencyComingSoon": "Özel sıklık, e-posta özetleriyle birlikte geliyor."
+      "frequencyComingSoon": "Özel sıklık, e-posta özetleriyle birlikte geliyor.",
+      "pushError": "Kaydedilemedi. Tekrar dene."
     },
     "privacy": {
       "title": "Gizlilik",
@@ -562,7 +874,18 @@
       "deleteValue": "Bu cihazda sil",
       "deleteTitle": "Hesabını silmek istediğine emin misin?",
       "deleteBody": "Bu, profilini, izleme listeni, kaydırma geçmişini ve kayıtlı girişini bu cihazda kalıcı olarak siler. Bu işlem geri alınamaz.",
-      "deleteConfirm": "Sil"
+      "deleteConfirm": "Sil",
+      "exportValue": "Talep et",
+      "eraseTitle": "Bu cihazdaki veriler silinsin mi?",
+      "eraseBody": "Bu, profilini, izleme listeni, kaydırma geçmişini ve kayıtlı girişini bu cihazda kalıcı olarak siler. Bu işlem geri alınamaz.",
+      "eraseConfirm": "Sil",
+      "eraseFailedTitle": "Veriler silinemedi",
+      "eraseFailedBody": "Bu cihazdaki verilerin silinmesi sırasında bir sorun oluştu. Lütfen tekrar dene.",
+      "exportSoonSub": "Veri dışa aktarma henüz uygulamada yok. Kopya talep etmek için destekle iletişime geç.",
+      "erase": "Yerel verileri sil",
+      "erasing": "Siliniyor",
+      "eraseValue": "Bu cihaz",
+      "eraseSub": "Profilini, izleme listeni, kaydırma geçmişini ve kayıtlı girişini yalnızca bu cihazdan kaldırır."
     },
     "help": {
       "title": "Yardım & destek",
@@ -573,7 +896,9 @@
       "catalogue": "Katalog sorunları",
       "catalogueSub": "Bir başlık eksik veya hatalıysa, başlık adını ve bölgeni desteğe gönder.",
       "catalogueValue": "Bildir",
-      "support": "Destek"
+      "support": "Destek",
+      "emailSupport": "Destek ekibine e-posta gönder",
+      "mailSubject": "Flixy destek"
     },
     "promo": {
       "title": "Promo kodu",
@@ -597,6 +922,17 @@
         "promo_unavailable": "Promo kullanımı şu an kullanılamıyor. Daha sonra tekrar dene.",
         "promo_unknown_error": "Bir şeyler ters gitti. Tekrar dene veya desteğe başvur."
       }
+    },
+    "languages": {
+      "title": "İçerik dilleri",
+      "subtitle": "Filmler ve diziler için istediğin özgün dilleri seç. Her dil için \"Bana göster\"i boş bırak. \"Asla gösterme\" bir dili her yerde gizler.",
+      "showMe": "Bana göster ({{count}})",
+      "neverShow": "Asla gösterme ({{count}})",
+      "allowHint": "Seçim yapmazsan Keşfet her dile açık kalır ve kaydırmalarından öğrenir.",
+      "blockHint": "Engellenen diller Keşfet'te, Senin İçin'de ve Fragmanlar'da, önerilerin içinde bile görünmez.",
+      "save": "Dilleri kaydet",
+      "cancel": "Vazgeç",
+      "saveError": "Dillerin kaydedilemedi. Tekrar denemek için Kaydet'e dokun."
     }
   },
   "display": {
@@ -624,5 +960,115 @@
     "iosStep4": "Onayla",
     "iosCta": "Anladım",
     "close": "Kapat"
+  },
+  "share": {
+    "title": "Paylaş",
+    "viaApps": "Uygulamalarla paylaş",
+    "shared": "Paylaşıldı!",
+    "copyLink": "Bağlantıyı kopyala",
+    "copied": "Kopyalandı!",
+    "watchTrailer": "Fragmanı izle",
+    "message": "Flixy önerisi: {{title}}",
+    "close": "Paylaşım kartını kapat",
+    "subject": "Flixy: {{title}}",
+    "preview": "Önizleme",
+    "failed": "Paylaşılamadı. Lütfen tekrar dene.",
+    "copyFailed": "Bağlantı kopyalanamadı."
+  },
+  "units": {
+    "minutesShort": "{{count}} dk"
+  },
+  "paywall": {
+    "closeA11y": "Planları kapat",
+    "close": "Kapat",
+    "title": "Akış durmasın.",
+    "subtitle": "Sınırsız keşfi seç ya da her öneriyi daha isabetli hale getir.",
+    "comingSoon": "Çok yakında",
+    "plans": {
+      "bronze": {
+        "headline": "Sınırsız keşif",
+        "subtext": "Günlük limit olmadan kaydır.",
+        "benefit1": "Sınırsız keşif oturumu",
+        "benefit2": "Sınırsız Kör Randevu",
+        "benefit3": "Sınırsız Yayın Ruleti",
+        "benefit4": "Sınırsız İzleme Listesi Ayıklama"
+      },
+      "gold": {
+        "headline": "Daha isabetli seçimler",
+        "subtext": "Gelişmiş filtreler, daha akıllı izleme listesi, daha iyi bildirimler.",
+        "benefit1": "Bronze'daki her şey",
+        "benefit2": "Gelişmiş filtreler",
+        "benefit3": "Akıllı izleme listesi sıralaması",
+        "benefit4": "Derin zevk profili",
+        "benefit5": "Akıllı bildirimler",
+        "badge": "En avantajlı"
+      },
+      "platinum": {
+        "headline": "Birlikte izleyin",
+        "subtext": "Çiftler, arkadaşlar ve gruplar için anlık eşleşme.",
+        "benefit1": "Gold'daki her şey",
+        "benefit2": "Anlık izleme listesi eşleşmesi",
+        "benefit3": "Ortak odalar",
+        "benefit4": "Grup kaydırma oturumları",
+        "badge": "Daha sonra geliyor"
+      }
+    }
+  },
+  "legal": {
+    "privacy": {
+      "title": "Gizlilik Politikası",
+      "subtitle": "Sade dille lansman özeti.",
+      "body": "Flixy, film ve dizi önerebilmek için hesabını, bölgeni, servislerini, türlerini, izleme listeni ve kaydırma geçmişini kullanır. Kişisel verilerini satmayız. Analitik veriler, ürünün güvenilirliğini anlamak ve keşfi geliştirmek için kullanılır.",
+      "requests": "Bu cihazda saklanan verileri istediğin zaman Ayarlar > Gizlilik bölümünden silebilir, hesabını da Ayarlar > Gizlilik > Hesabı sil yolundan silebilirsin. Veri dışa aktarma talepleri için support@flixy.app adresiyle iletişime geç."
+    },
+    "terms": {
+      "title": "Kullanım Koşulları",
+      "subtitle": "Flixy önizleme kullanıcıları için lansman özeti.",
+      "body": "Flixy film ve dizi keşfetmene yardımcı olur. Katalog, izleme seçenekleri ve fragman verileri değişebilir; izlemeden önce güncel durumu yayın platformundan doğrula.",
+      "conduct": "Hizmeti kötüye kullanma, özel verileri toplamaya çalışma veya diğer kullanıcıları rahatsız etme. Kullanmaya devam etmen bu lansman koşullarını kabul ettiğin anlamına gelir."
+    }
+  },
+  "errorBoundary": {
+    "title": "Bir şeyler ters gitti",
+    "body": "Uygulama beklenmedik bir sorunla karşılaştı. Verilerin bu cihazda güvende. Tekrar dene ya da sorun sürerse Flixy'yi yeniden başlat.",
+    "detailsA11y": "Hata ayrıntılarını göster",
+    "logDetails": "Ayrıntıları konsola yaz",
+    "devOnly": "Yalnızca geliştirici sürümlerinde"
+  },
+  "saveNudge": {
+    "title": "İzleme listeni saklayalım mı?",
+    "body": "Ücretsiz bir hesap oluştur, kaydettiğin yapımlar bir sonraki cihazında da seninle olsun.",
+    "tasteProfile": "kaydırma bu akşamki zevk profilini şekillendirdi",
+    "saveList": "Başladığın listeyi kaydet",
+    "createAccount": "Ücretsiz hesap oluştur",
+    "notNow": "Şimdi değil"
+  },
+  "notifications": {
+    "softTitle": "İzleme listen için hatırlatma ister misin?",
+    "softBody": "Kaydettiğin bir yapım platformlarından kalkarken ya da harika bir yeni öneri geldiğinde sana haber verelim.",
+    "softEnable": "Aç",
+    "softNotNow": "Şimdi değil",
+    "softDeniedTitle": "Bildirimler kapalı"
+  },
+  "taste": {
+    "loved": "Bayıldım",
+    "liked": "Beğendim",
+    "disliked": "Bana göre değil",
+    "rate": "Puanla",
+    "howWasIt": "Nasıldı?",
+    "howWasTitle": "{{title}} nasıldı?",
+    "gotIt": "Anlaşıldı",
+    "saveFailed": "Puanın kaydedilemedi. Lütfen tekrar dene.",
+    "typeScore": "Puanını yaz",
+    "yourScore": "Puanın",
+    "crowdScore": "TMDB {{score}}",
+    "lower": "Puanı düşür",
+    "raise": "Puanı artır",
+    "saveScore": "Puanı kaydet",
+    "clearScore": "Puanı kaldır",
+    "rateQueue": "İzlediklerini puanla ({{count}})",
+    "notInterested": "İlgilenmiyorum",
+    "hiddenForever": "Tamamdır. Bunu bir daha görmeyeceksin.",
+    "undoHidden": "{{title}} gizlendi"
   }
 }

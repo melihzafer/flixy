@@ -1,10 +1,12 @@
+import { UNRATED_SEEN_WEIGHT, meanRating, watchedWeight } from './rating';
 import type { TasteSignal } from './schemas/swipe';
 import type { TasteEvent as LocalTasteEvent, TasteEventType } from './schemas/tasteEvent';
+import type { WatchReaction } from './schemas/watchlist';
 
 /** The durable state of a title on the watchlist is the positive source of truth. */
 export const WATCHLIST_TASTE_WEIGHTS = {
   top: 5,
-  watched: 3,
+  watched: UNRATED_SEEN_WEIGHT,
   saved: 2,
 } as const;
 
@@ -22,6 +24,19 @@ export const TASTE_DECAY_DAYS = 30;
 export const LOCAL_TASTE_EVENT_WEIGHTS: Record<TasteEventType, number> = {
   open_details: 1,
   watch_trailer: 2,
+  share_title: 4,
+  considered_save: 0.5,
+  // Not standalone signals: they rescale their pass (PASS_DWELL_WEIGHTS).
+  quick_pass: 0,
+  considered_pass: 0,
+  not_interested: 0,
+};
+
+/** Total weight of a pass once we know how long the card was looked at. */
+const PASS_DWELL_WEIGHTS: Partial<Record<TasteEventType, number>> = {
+  quick_pass: -1.5,
+  considered_pass: -0.5,
+  not_interested: -4,
 };
 
 export const COLD_START_GENRE_PRIOR = 1.5;
@@ -45,6 +60,10 @@ export type WatchlistTasteEntry = {
   genres: readonly string[];
   language?: string | null;
   kind?: 'movie' | 'tv' | null;
+  reaction?: WatchReaction | null | undefined;
+  rating?: number | null | undefined;
+  /** TMDB vote average, for the "rated above the crowd" boost. */
+  crowdRating?: number | null | undefined;
 };
 
 function emptyTaste(): TasteSignal {
@@ -90,21 +109,33 @@ function decayedWeight(weight: number, occurredAt: string | null | undefined, no
 
 /**
  * Builds a backwards-compatible signal from raw swipe history. Positive swipe
- * directions use the public 5/2/3 weights; callers that have a watchlist
+ * directions use 5 (up), 2 (right) and 0.5 (down, i.e. seen with no opinion); callers that have a watchlist
  * should prefer buildWatchlistTasteSignal so state changes are reflected.
  */
 export function buildTasteSignal(
   events: readonly SwipeTasteEvent[],
-  opts: { now?: Date; tasteEvents?: readonly LocalTasteEvent[] } = {},
+  opts: { now?: Date | undefined; tasteEvents?: readonly LocalTasteEvent[] } = {},
 ): TasteSignal {
   const now = opts.now ?? new Date();
   const taste = emptyTaste();
   const activePasses = new Map<string, number>();
+  const passWeights = new Map<string, number>();
+  for (const event of opts.tasteEvents ?? []) {
+    const weight = PASS_DWELL_WEIGHTS[event.eventType];
+    // The strongest statement wins when a title has several.
+    if (weight != null) {
+      passWeights.set(event.itemId, Math.min(weight, passWeights.get(event.itemId) ?? 0));
+    }
+  }
 
   for (const event of events) {
     if (event.isUndone) continue;
-    const weight = SWIPE_TASTE_WEIGHTS[event.direction];
-    if (weight == null) continue;
+    const baseWeight = SWIPE_TASTE_WEIGHTS[event.direction];
+    if (baseWeight == null) continue;
+    const weight =
+      event.direction === 'left' && event.itemId
+        ? (passWeights.get(event.itemId) ?? baseWeight)
+        : baseWeight;
     taste.totalSwipes++;
     addDimensions(taste, event, decayedWeight(weight, event.occurredAt, now));
     if (event.direction === 'left' && event.itemId) {
@@ -115,10 +146,17 @@ export function buildTasteSignal(
 
   for (const event of opts.tasteEvents ?? []) {
     const weight = LOCAL_TASTE_EVENT_WEIGHTS[event.eventType];
-    if (weight == null) continue;
+    if (!weight) continue;
     const occurredMs = new Date(event.occurredAt).getTime();
     const passMs = activePasses.get(event.itemId);
-    if (passMs != null && (event.eventType === 'open_details' || occurredMs <= passMs)) continue;
+    // Sharing is deliberate enough to count even for a passed title.
+    if (
+      event.eventType !== 'share_title' &&
+      passMs != null &&
+      (event.eventType === 'open_details' || occurredMs <= passMs)
+    ) {
+      continue;
+    }
     addDimensions(
       taste,
       { genres: event.genres, kind: event.itemType },
@@ -130,18 +168,21 @@ export function buildTasteSignal(
 
 /**
  * For You's authoritative profile: current watchlist state supplies positives
- * (Top 5, Watched 3, Saved 2); only passes supply negative history. A watched
- * Top uses its highest state weight rather than being double-counted.
+ * (Top 5, Saved 2, Seen 0.5). A rating or reaction overrides the state weight
+ * and may be negative; passes supply the rest of the negative history.
  */
 export function buildWatchlistTasteSignal(
   watchlist: readonly WatchlistTasteEntry[],
   passes: readonly SwipeTasteEvent[],
-  opts: { now?: Date; tasteEvents?: readonly LocalTasteEvent[] | null } = {},
+  opts: { now?: Date | undefined; tasteEvents?: readonly LocalTasteEvent[] | null } = {},
 ): TasteSignal {
   const taste = emptyTaste();
+  const userMean = meanRating(watchlist.map((item) => item.rating));
   for (const item of watchlist) {
-    const weight =
-      item.priority === 'top'
+    const hasOpinion = item.rating != null || item.reaction != null;
+    const weight = hasOpinion
+      ? watchedWeight(item, { userMean, crowdRating: item.crowdRating })
+      : item.priority === 'top'
         ? WATCHLIST_TASTE_WEIGHTS.top
         : item.watchedAt
           ? WATCHLIST_TASTE_WEIGHTS.watched
@@ -151,8 +192,27 @@ export function buildWatchlistTasteSignal(
   }
 
   const passOnly = passes.filter((event) => !event.isUndone && event.direction === 'left');
-  const localTasteEvents = (opts.tasteEvents ?? []).filter(
-    (event) => !watchlist.some((item) => matchesWatchlistState(event, item)),
+  const allEvents = opts.tasteEvents ?? [];
+  // Passive views would double-count a title already on the list; a share or a
+  // slow, deliberate save is extra evidence on top of it.
+  const now = opts.now ?? new Date();
+  for (const event of allEvents) {
+    const isShare = event.eventType === 'share_title';
+    const isSlowSave =
+      event.eventType === 'considered_save' &&
+      watchlist.some((item) => item.itemId === event.itemId);
+    if (!isShare && !isSlowSave) continue;
+    addDimensions(
+      taste,
+      { genres: event.genres, kind: event.itemType },
+      decayedWeight(LOCAL_TASTE_EVENT_WEIGHTS[event.eventType], event.occurredAt, now),
+    );
+  }
+  const localTasteEvents = allEvents.filter(
+    (event) =>
+      event.eventType !== 'share_title' &&
+      event.eventType !== 'considered_save' &&
+      !watchlist.some((item) => matchesWatchlistState(event, item)),
   );
   const passSignal = buildTasteSignal(passOnly, {
     now: opts.now,
