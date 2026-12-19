@@ -4787,6 +4787,58 @@
       "related_bugs": [],
       "occurrences": 1,
       "last_seen": "2026-11-25"
+    },
+    {
+      "id": "bug-272",
+      "timestamp": "2026-11-25",
+      "error_message": "Posters blank on web once the service worker is active (net::ERR_FAILED)",
+      "file": "apps/web/vercel.json",
+      "root_cause": "SW re-fetches image.tmdb.org; its fetch is governed by connect-src, which lacked that host",
+      "fix": "Added https://image.tmdb.org to connect-src",
+      "tags": [
+        "pwa",
+        "csp",
+        "images"
+      ],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-11-25"
+    },
+    {
+      "id": "bug-273",
+      "timestamp": "2026-12-19",
+      "error_message": "/settings-notifications has controls below the 44px touch target: DIV (40x20)",
+      "file": "apps/mobile/app/(app)/settings-notifications.tsx",
+      "root_cause": "RN Web Switch rendered role=switch as a 40x20 div while the 44x44 wrapper View was non-interactive",
+      "fix": "Wrapped the visual Switch (accessible=false, pointerEvents=none) inside a 48x44 Pressable with accessibilityRole=switch",
+      "tags": ["a11y", "e2e", "web"],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-12-19"
+    },
+    {
+      "id": "bug-274",
+      "timestamp": "2026-12-19",
+      "error_message": "journeys.spec.ts timed out waiting for 'Something went wrong' on /title/999999",
+      "file": "apps/mobile/e2e/journeys.spec.ts",
+      "root_cause": "Unknown title screen was updated to show honest 'Not found' copy with Back CTA",
+      "fix": "Updated assertion to expect 'Not found'",
+      "tags": ["e2e", "copy"],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-12-19"
+    },
+    {
+      "id": "bug-275",
+      "timestamp": "2026-12-19",
+      "error_message": "design-ux.spec.ts timed out waiting for [aria-label^=\"Hide\"] after clicking Show password",
+      "file": "apps/mobile/src/components/Input.tsx",
+      "root_cause": "Password toggle Pressable always set accessibilityLabel={showPasswordLabel} even when visible",
+      "fix": "Switched accessibilityLabel to passwordVisible ? hidePasswordLabel : showPasswordLabel",
+      "tags": ["a11y", "e2e", "auth"],
+      "related_bugs": [],
+      "occurrences": 1,
+      "last_seen": "2026-12-19"
     }
   ]
 }

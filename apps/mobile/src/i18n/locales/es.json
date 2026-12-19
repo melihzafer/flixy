@@ -223,6 +223,18 @@
       "bodyDone": "Empieza un reel nuevo, revisa tus elegidos o desbloquea el descubrimiento ilimitado.",
       "startAnother": "Empezar otro reel",
       "openWatchlist": "Abrir watchlist"
+    },
+    "reason": {
+      "becauseLoved": "Porque te encantó {{title}}",
+      "similarPick": "Elegido de tus favoritos"
+    },
+    "feedPulse": {
+      "prompt": "¿Te están gustando estas sugerencias?",
+      "good": "Aciertan",
+      "bad": "No mucho",
+      "variety": "Más variedad",
+      "thanks": "Listo — ajustamos las próximas.",
+      "dismiss": "Cerrar"
     }
   },
   "watchlist": {
@@ -885,7 +897,12 @@
       "erase": "Borrar datos locales",
       "erasing": "Borrando",
       "eraseValue": "Este dispositivo",
-      "eraseSub": "Elimina tu perfil, tu watchlist, tu historial de deslizamientos y tu inicio de sesión guardado solo de este dispositivo."
+      "eraseSub": "Elimina tu perfil, tu watchlist, tu historial de deslizamientos y tu inicio de sesión guardado solo de este dispositivo.",
+      "publicTaste": "Perfil público de gustos",
+      "publicTasteSub": "Deja que asistentes de IA y amigos vean tus gustos en flixy-web.vercel.app/u/handle.",
+      "publicTasteOn": "Activo · @{{handle}}",
+      "publicTasteOff": "Apagado",
+      "publicTasteSignIn": "Iniciar sesión"
     },
     "help": {
       "title": "Ayuda y soporte",
@@ -1069,6 +1086,53 @@
     "rateQueue": "Puntúa lo que has visto ({{count}})",
     "notInterested": "No me interesa",
     "hiddenForever": "Entendido. No volverás a verlo.",
-    "undoHidden": "{{title}} oculto"
+    "undoHidden": "{{title}} oculto",
+    "ai": {
+      "title": "Preguntar a una IA",
+      "subtitle": "Flixy escribe tus gustos para ChatGPT, Claude u otro asistente. Solo lo recibe el que elijas.",
+      "tonight": "Una película para esta noche",
+      "binge": "Una serie para maratonear",
+      "different": "Algo distinto",
+      "custom": "O pregunta con tus palabras",
+      "openIn": "Abrir en {{name}}",
+      "copy": "Copiar el texto",
+      "share": "Compartir…",
+      "copied": "Copiado. Pégalo en tu chat de IA.",
+      "copyFailed": "No se pudo copiar. Usa Compartir.",
+      "openFailed": "No se pudo abrir. El texto está copiado.",
+      "intro": "Mis gustos de cine y series (de Flixy)",
+      "request": "Lo que quiero ahora",
+      "context": "Sobre mí",
+      "region": "País",
+      "services": "Mis suscripciones",
+      "genres": "Géneros favoritos",
+      "seen": "Ya visto",
+      "saved": "Ya en mi lista",
+      "movie": "película",
+      "series": "serie",
+      "instructions": "Recomiéndame 10 títulos que encajen con mis gustos y mi petición. No repitas nada de lo anterior. Explica cada uno en una línea y di dónde verlo en mi país."
+    },
+    "card": {
+      "title": "Tus gustos",
+      "empty": "Guarda algunos títulos o puntúa lo que has visto y tus gustos aparecerán aquí.",
+      "rated": "Puntuados: {{count}}",
+      "average": "Media: {{score}}",
+      "split": "{{movies}}% películas · {{series}}% series"
+    },
+    "public": {
+      "title": "Compartir mis gustos",
+      "explain": "Cualquiera con el enlace puede ver tu nombre, país, géneros favoritos, los títulos que guardaste o viste y tus puntuaciones. Dáselo a un amigo o a una IA. Puedes desactivarlo cuando quieras.",
+      "needAccount": "Crea una cuenta para publicar tu página.",
+      "copy": "Copiar enlace",
+      "copied": "Enlace copiado",
+      "view": "Ver mi página",
+      "off": "Volver a hacerla privada",
+      "handle": "Nombre de tu página",
+      "publish": "Hacer pública mi página",
+      "isPublic": "Página pública: activada",
+      "taken": "Ese nombre está ocupado. Prueba otro.",
+      "failed": "No se pudo actualizar tu página. Inténtalo de nuevo.",
+      "invalid": "3-20 caracteres: a-z, 0-9 y _"
+    }
   }
 }

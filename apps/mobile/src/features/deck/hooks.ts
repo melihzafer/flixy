@@ -1,7 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { MoodPreset, PassedTitleProfile, TasteSignal, Title, VibePreset } from '@flixy/shared';
+import type {
+  DeckCardReason,
+  MoodPreset,
+  PassedTitleProfile,
+  TasteSignal,
+  Title,
+  TitleEngagementStat,
+  VibePreset,
+} from '@flixy/shared';
 import {
   type ComposeOptions,
   type ComposeResult,
@@ -40,16 +48,91 @@ import { useDeckFilters } from './filterStore';
 
 export type RecommendationItem = {
   titleId: string;
-  type: 'vector' | 'collab' | 'community';
+  type: 'vector' | 'collab' | 'community' | 'cooccurrence';
   score: number;
+  seedTitleId?: string;
 };
 
-export function useDeckRecommendations() {
-  const { data: session } = useSession();
-  const userId = session?.user?.id ?? null;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function useLovedSeeds(userId: string | null) {
+  return useQuery({
+    queryKey: ['deck_loved_seeds', userId],
+    enabled: !!userId,
+    staleTime: 1000 * 60 * 5,
+    queryFn: async ({
+      signal,
+    }): Promise<{ seedIds: string[]; titleNames: Record<string, string> }> => {
+      if (!userId) return { seedIds: [], titleNames: {} };
+      try {
+        const watchlist = await watchlistStore.getWatchlist(userId);
+        const seeds = watchlist
+          .filter((item) => {
+            if (item.rating != null) return item.rating >= 8;
+            return item.reaction === 'loved' || item.priority === 'top';
+          })
+          .slice(0, 10);
+        const seedIds = seeds.map((item) => String(item.title_id));
+        if (seedIds.length === 0) return { seedIds: [], titleNames: {} };
+        const titles = await fetchTmdbTitlesByIds(seedIds, { signal });
+        const titleNames: Record<string, string> = {};
+        for (const title of titles) {
+          titleNames[title.id] = title.title;
+        }
+        return { seedIds: seedIds.filter((id) => UUID_REGEX.test(id)), titleNames };
+      } catch (e) {
+        logger.warn('Failed to load loved seed titles for deck reasons', { error: String(e) });
+        return { seedIds: [], titleNames: {} };
+      }
+    },
+  });
+}
+
+function useEngagementStats(candidateIds: readonly string[]) {
+  const validIds = useMemo(
+    () => candidateIds.filter((id) => UUID_REGEX.test(id)).slice(0, 100),
+    [candidateIds],
+  );
+  const key = useMemo(() => validIds.slice().sort().join(','), [validIds]);
 
   return useQuery({
-    queryKey: ['deck_recommendations', userId],
+    queryKey: ['deck_engagement_stats', key],
+    enabled: isSupabaseConfigured && validIds.length > 0,
+    staleTime: 1000 * 60 * 10,
+    queryFn: async (): Promise<Record<string, TitleEngagementStat>> => {
+      const stats: Record<string, TitleEngagementStat> = {};
+      try {
+        const { data, error } = await supabase.rpc('get_title_engagement_stats', {
+          p_title_ids: validIds,
+        });
+        if (error) {
+          logger.warn('Supabase get_title_engagement_stats rpc failed', { error });
+          return stats;
+        }
+        if (Array.isArray(data)) {
+          for (const row of data) {
+            const id = String(row.title_id);
+            stats[id] = {
+              impressions: Number(row.impressions ?? 0),
+              wilsonScore: Number(row.wilson_score ?? 0),
+            };
+          }
+        }
+      } catch (e) {
+        logger.warn('Failed to fetch title engagement stats', { error: String(e) });
+      }
+      return stats;
+    },
+  });
+}
+
+export function useDeckRecommendations(seedIds: readonly string[] = []) {
+  const { data: session } = useSession();
+  const userId = session?.user?.id ?? null;
+  const seedKey = useMemo(() => seedIds.slice().sort().join(','), [seedIds]);
+
+  return useQuery({
+    queryKey: ['deck_recommendations', userId, seedKey],
     enabled: isSupabaseConfigured && !!userId,
     queryFn: async (): Promise<RecommendationItem[]> => {
       if (!userId) return [];
@@ -133,6 +216,36 @@ export function useDeckRecommendations() {
           logger.warn('Supabase get_top_favorite_cards rpc failed', {
             error: communityError,
           });
+        }
+
+        if (seedIds.length > 0) {
+          const { data: coocData, error: coocError } = await supabase.rpc(
+            'get_cooccurrence_recommendations',
+            { p_seed_ids: seedIds, p_limit: 15 },
+          );
+          if (!coocError && Array.isArray(coocData)) {
+            for (const row of coocData) {
+              const id = String(row.title_id);
+              const seedId = row.seed_title_id ? String(row.seed_title_id) : undefined;
+              const rawScore = Number(row.score ?? 1);
+              const coocScore = Math.min(0.95, 0.35 + rawScore * 0.1);
+              const existing = recommendationsMap.get(id);
+              recommendationsMap.set(id, {
+                titleId: id,
+                type: existing?.type === 'vector' ? 'vector' : 'cooccurrence',
+                score: Math.min(1, Math.max(existing?.score ?? 0, coocScore)),
+                ...(seedId
+                  ? { seedTitleId: seedId }
+                  : existing?.seedTitleId
+                    ? { seedTitleId: existing.seedTitleId }
+                    : {}),
+              });
+            }
+          } else if (coocError) {
+            logger.warn('Supabase get_cooccurrence_recommendations rpc failed', {
+              error: coocError,
+            });
+          }
         }
 
         return Array.from(recommendationsMap.values());
@@ -798,6 +911,10 @@ export function useDeck(options: UseDeckOptions = {}) {
   const moodFilter = moodToFilter(options.mood ?? null);
   const forYou = options.forYou === true;
   const [refillPage, setRefillPage] = useState(1);
+  const [varietyBoosted, setVarietyBoosted] = useState(false);
+  const boostVariety = useCallback(() => {
+    setVarietyBoosted(true);
+  }, []);
   const filterServices = useDeckFilters((s) => s.serviceIds);
   const filterGenres = useDeckFilters((s) => s.genres);
   const filterExcludedGenres = useDeckFilters((s) => s.excludedGenres);
@@ -929,13 +1046,35 @@ export function useDeck(options: UseDeckOptions = {}) {
   const appendedPrimaryPagesRef = useRef<Set<string>>(new Set());
   const appendedRelaxedPagesRef = useRef<Set<string>>(new Set());
 
-  // Remote recommendations (three Supabase RPCs) are deliberately NOT part of
+  // Remote recommendations (Supabase RPCs) are deliberately NOT part of
   // the loading gate: the first TMDB page composes and paints immediately,
   // and recommendations merge in as a background enrichment. The screen's
   // append-only card queue makes the late merge invisible to the user.
-  const recoQuery = useDeckRecommendations();
+  const lovedSeedsQuery = useLovedSeeds(userId);
+  const seedIds = lovedSeedsQuery.data?.seedIds ?? [];
+  const seedTitleNames = lovedSeedsQuery.data?.titleNames ?? {};
+  const recoQuery = useDeckRecommendations(seedIds);
   const recoIds = useMemo(() => recoQuery.data?.map((r) => r.titleId) ?? [], [recoQuery.data]);
   const recoTitlesQuery = useTitlesByIds(recoIds);
+
+  const activeCandidateIds = useMemo(() => {
+    const ids = new Set<string>();
+    const pooled = candidatePoolKey === filterKey ? candidatePool : [];
+    const firstPage = candidatesQuery.isPlaceholderData ? [] : (candidatesQuery.data?.titles ?? []);
+    for (const title of pooled.length > 0 ? pooled : firstPage) {
+      ids.add(title.id);
+    }
+    for (const id of recoIds) ids.add(id);
+    return Array.from(ids);
+  }, [
+    candidatePool,
+    candidatePoolKey,
+    candidatesQuery.data,
+    candidatesQuery.isPlaceholderData,
+    filterKey,
+    recoIds,
+  ]);
+  const engagementStatsQuery = useEngagementStats(activeCandidateIds);
 
   const recommendationScores = useMemo(() => {
     const scores: Record<string, number> = {};
@@ -946,6 +1085,24 @@ export function useDeck(options: UseDeckOptions = {}) {
     }
     return scores;
   }, [recoQuery.data]);
+
+  const recommendationReasons = useMemo(() => {
+    const reasons: Record<string, DeckCardReason> = {};
+    if (recoQuery.data) {
+      for (const item of recoQuery.data) {
+        if (item.seedTitleId) {
+          const seedTitle = seedTitleNames[item.seedTitleId];
+          reasons[item.titleId] = {
+            kind: item.type === 'vector' ? 'because_loved' : 'cooccurrence',
+            ...(seedTitle ? { seedTitle: seedTitle.slice(0, 120) } : {}),
+          };
+        } else if (item.type === 'cooccurrence') {
+          reasons[item.titleId] = { kind: 'cooccurrence' };
+        }
+      }
+    }
+    return reasons;
+  }, [recoQuery.data, seedTitleNames]);
 
   const composeOpts: Omit<ComposeOptions, 'candidates'> = useMemo(
     () => ({
@@ -958,6 +1115,9 @@ export function useDeck(options: UseDeckOptions = {}) {
       dislikedTitleProfiles: exclusions.dislikedTitleProfiles,
       targetSize: 50,
       recommendationScores,
+      recommendationReasons,
+      engagementStats: engagementStatsQuery.data ?? null,
+      explorationRatio: varietyBoosted ? 0.3 : 0.15,
       userSeed: userId ? `${userId}:${LAUNCH_SEED}` : null,
       vibes: forYou ? null : (options.vibes ?? null),
       preferredCountries: forYou ? null : options.country ? [options.country] : null,
@@ -968,6 +1128,9 @@ export function useDeck(options: UseDeckOptions = {}) {
       policy.serviceIds,
       exclusions,
       recommendationScores,
+      recommendationReasons,
+      engagementStatsQuery.data,
+      varietyBoosted,
       userId,
       forYou,
       options.vibes,
@@ -1248,6 +1411,8 @@ export function useDeck(options: UseDeckOptions = {}) {
       (isExclusionsError && !areExclusionsReady) ||
       (isTasteError && !isTasteReady),
     error: candidatesQuery.error,
+    varietyBoosted,
+    boostVariety,
     refetch,
   };
 }

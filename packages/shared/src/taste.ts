@@ -30,6 +30,9 @@ export const LOCAL_TASTE_EVENT_WEIGHTS: Record<TasteEventType, number> = {
   quick_pass: 0,
   considered_pass: 0,
   not_interested: 0,
+  feed_pulse_good: 0,
+  feed_pulse_bad: 0,
+  feed_pulse_variety: 0,
 };
 
 /** Total weight of a pass once we know how long the card was looked at. */

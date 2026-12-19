@@ -226,6 +226,18 @@
       "bodyDone": "Yeni bir akış başlat, seçimlerine göz at ya da sınırsız keşfin kilidini aç.",
       "startAnother": "Yeni akış başlat",
       "openWatchlist": "İzleme listesini aç"
+    },
+    "reason": {
+      "becauseLoved": "{{title}} yapımını sevdiğin için",
+      "similarPick": "Favorilerinden seçildi"
+    },
+    "feedPulse": {
+      "prompt": "Bu öneriler tutuyor mu?",
+      "good": "Harika",
+      "bad": "Olmamış",
+      "variety": "Daha çeşit",
+      "thanks": "Tamamdır — sonraki önerileri ayarlıyoruz.",
+      "dismiss": "Kapat"
     }
   },
   "watchlist": {
@@ -885,7 +897,12 @@
       "erase": "Yerel verileri sil",
       "erasing": "Siliniyor",
       "eraseValue": "Bu cihaz",
-      "eraseSub": "Profilini, izleme listeni, kaydırma geçmişini ve kayıtlı girişini yalnızca bu cihazdan kaldırır."
+      "eraseSub": "Profilini, izleme listeni, kaydırma geçmişini ve kayıtlı girişini yalnızca bu cihazdan kaldırır.",
+      "publicTaste": "Herkese açık zevk profili",
+      "publicTasteSub": "Yapay zekâ asistanlarının ve arkadaşlarının zevkini flixy-web.vercel.app/u/handle adresinde görmesine izin ver.",
+      "publicTasteOn": "Açık · @{{handle}}",
+      "publicTasteOff": "Kapalı",
+      "publicTasteSignIn": "Giriş yap"
     },
     "help": {
       "title": "Yardım & destek",
@@ -1069,6 +1086,53 @@
     "rateQueue": "İzlediklerini puanla ({{count}})",
     "notInterested": "İlgilenmiyorum",
     "hiddenForever": "Tamamdır. Bunu bir daha görmeyeceksin.",
-    "undoHidden": "{{title}} gizlendi"
+    "undoHidden": "{{title}} gizlendi",
+    "ai": {
+      "title": "AI'a sor",
+      "subtitle": "Flixy zevkini ChatGPT, Claude ya da istediğin asistan için yazıya döker. Sadece seçtiğin alır.",
+      "tonight": "Bu akşam için bir film",
+      "binge": "Soluksuz izlenecek bir dizi",
+      "different": "Farklı bir şey",
+      "custom": "Ya da kendi cümlenle sor",
+      "openIn": "{{name}}'de aç",
+      "copy": "Metni kopyala",
+      "share": "Paylaş…",
+      "copied": "Kopyalandı. AI sohbetine yapıştır.",
+      "copyFailed": "Kopyalanamadı. Paylaş seçeneğini kullan.",
+      "openFailed": "Açılamadı. Metin kopyalandı.",
+      "intro": "Film ve dizi zevkim (Flixy)",
+      "request": "Şu an istediğim",
+      "context": "Hakkımda",
+      "region": "Ülke",
+      "services": "Aboneliklerim",
+      "genres": "Sevdiğim türler",
+      "seen": "Zaten izlediklerim",
+      "saved": "Listemde olanlar",
+      "movie": "film",
+      "series": "dizi",
+      "instructions": "Zevkime ve isteğime uyan 10 yapım öner. Yukarıda yazanların hiçbirini tekrar etme. Her birini tek cümleyle açıkla ve ülkemde nereden izleyebileceğimi söyle."
+    },
+    "card": {
+      "title": "Zevkin",
+      "empty": "Birkaç yapım kaydet ya da izlediklerini puanla; zevkin burada görünsün.",
+      "rated": "Puanlanan: {{count}}",
+      "average": "Ortalama: {{score}}",
+      "split": "%{{movies}} film · %{{series}} dizi"
+    },
+    "public": {
+      "title": "Zevkimi paylaş",
+      "explain": "Linke sahip herkes adını, ülkeni, sevdiğin türleri, kaydettiğin ve izlediğin yapımları ve puanlarını görebilir. Linki bir arkadaşına ya da bir AI'a verebilirsin. İstediğin an kapatabilirsin.",
+      "needAccount": "Zevk sayfanı yayınlamak için hesap oluştur.",
+      "copy": "Linki kopyala",
+      "copied": "Link kopyalandı",
+      "view": "Sayfamı gör",
+      "off": "Tekrar gizli yap",
+      "handle": "Sayfa adın",
+      "publish": "Sayfamı herkese aç",
+      "isPublic": "Herkese açık sayfa: açık",
+      "taken": "Bu ad alınmış. Başka bir tane dene.",
+      "failed": "Sayfan güncellenemedi. Lütfen tekrar dene.",
+      "invalid": "3-20 karakter: a-z, 0-9 ve _"
+    }
   }
 }

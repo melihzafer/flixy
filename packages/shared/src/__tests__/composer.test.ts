@@ -529,7 +529,7 @@ describe('composeDeck', () => {
     expect(first.length).toBe(20);
   });
 
-  it('fills the 60/20/10/10 feed mix and reports source counts', () => {
+  it('fills the 65/10/10/15 default feed mix and reports source counts', () => {
     const now = new Date('2026-07-06T00:00:00Z');
     const candidates = Array.from({ length: 30 }, (_, i) =>
       mkTitle({
@@ -556,10 +556,10 @@ describe('composeDeck', () => {
       expect(card.trace.positiveFactors.length).toBeGreaterThan(0);
       expect(card.trace.negativeFactors).toEqual([]);
     }
-    expect(diagnostics.sources.personalized).toBe(14);
+    expect(diagnostics.sources.personalized).toBe(13);
     expect(diagnostics.sources.trending).toBe(2);
     expect(diagnostics.sources.fresh).toBe(2);
-    expect(diagnostics.sources.exploration).toBe(2);
+    expect(diagnostics.sources.exploration).toBe(3);
     const total = Object.values(diagnostics.sources).reduce((a, b) => a + b, 0);
     expect(total).toBe(cards.length);
   });
@@ -798,5 +798,175 @@ describe('composeDeck', () => {
       forYou: true,
     });
     expect(cards[0]?.title.id).toBe('00000000-0000-0000-0000-000000000001');
+  });
+
+  it('raises exploration to 30% when explorationRatio override is passed', () => {
+    const now = new Date('2026-07-06T00:00:00Z');
+    const candidates = Array.from({ length: 30 }, (_, i) =>
+      mkTitle({
+        id: `00000000-0000-0000-0000-${String(i + 200).padStart(12, '0')}`,
+        kind: i % 2 === 0 ? 'movie' : 'tv',
+        popularity: 1000 - i * 10,
+        releaseYear: i % 3 === 0 ? 2026 : 2015,
+        genres: [i % 2 === 0 ? 'drama' : 'comedy'],
+      }),
+    );
+    const { cards, diagnostics } = composeDeck({
+      candidates,
+      taste: noTaste,
+      ownedServiceIds: [],
+      passedRecently: new Set(),
+      shownLast7d: new Set(),
+      excludeIds: new Set(),
+      targetSize: 20,
+      explorationRatio: 0.3,
+      now,
+    });
+    expect(cards).toHaveLength(20);
+    expect(diagnostics.sources.exploration).toBe(6);
+    expect(diagnostics.sources.trending).toBe(2);
+    expect(diagnostics.sources.fresh).toBe(2);
+    expect(diagnostics.sources.personalized).toBe(10);
+    for (const card of cards.filter((c) => c.trace.source === 'exploration')) {
+      expect(card.trace.reason?.kind).toBe('exploration');
+    }
+  });
+
+  it('separates same director and same franchise within a rolling 10-card window', () => {
+    const candidates = [
+      mkTitle({
+        id: '00000000-0000-0000-0000-000000000301',
+        title: 'Dune: Part One',
+        directors: ['Denis Villeneuve'],
+        popularity: 1000,
+        genres: ['sci_fi'],
+      }),
+      mkTitle({
+        id: '00000000-0000-0000-0000-000000000302',
+        title: 'Dune: Part Two',
+        directors: ['Denis Villeneuve'],
+        popularity: 990,
+        genres: ['sci_fi'],
+      }),
+      mkTitle({
+        id: '00000000-0000-0000-0000-000000000303',
+        title: 'John Wick 3',
+        directors: ['Chad Stahelski'],
+        popularity: 980,
+        genres: ['action'],
+      }),
+      mkTitle({
+        id: '00000000-0000-0000-0000-000000000304',
+        title: 'John Wick 4',
+        directors: ['Chad Stahelski'],
+        popularity: 970,
+        genres: ['action'],
+      }),
+      ...[
+        'Arrival',
+        'Whiplash',
+        'Memento',
+        'Parasite',
+        'Interstellar',
+        'Inception',
+        'Her',
+        'Moonlight',
+        'Ex Machina',
+        'Prisoners',
+        'Zodiac',
+        'Heat',
+      ].map((title, i) =>
+        mkTitle({
+          id: `00000000-0000-0000-0000-${String(i + 310).padStart(12, '0')}`,
+          title,
+          directors: [`Director ${i + 1}`],
+          popularity: 900 - i * 20,
+          genres: [i % 2 === 0 ? 'drama' : 'comedy'],
+        }),
+      ),
+    ];
+
+    const { cards } = composeDeck({
+      candidates,
+      taste: noTaste,
+      ownedServiceIds: [],
+      passedRecently: new Set(),
+      shownLast7d: new Set(),
+      excludeIds: new Set(),
+      targetSize: 16,
+    });
+    expect(cards).toHaveLength(16);
+    const dunePositions = cards
+      .map((c, idx) => (c.title.title.startsWith('Dune:') ? idx : -1))
+      .filter((idx) => idx >= 0);
+    expect(dunePositions).toHaveLength(2);
+    expect((dunePositions[1] ?? 0) - (dunePositions[0] ?? 0)).toBeGreaterThan(10);
+    const wickPositions = cards
+      .map((c, idx) => (c.title.title.startsWith('John Wick') ? idx : -1))
+      .filter((idx) => idx >= 0);
+    expect(wickPositions).toHaveLength(2);
+    expect((wickPositions[1] ?? 0) - (wickPositions[0] ?? 0)).toBeGreaterThan(10);
+    const firstTenDirectors = cards.slice(0, 10).map((c) => c.title.directors?.[0]);
+    expect(new Set(firstTenDirectors).size).toBe(firstTenDirectors.length);
+  });
+
+  it('gracefully keeps colliding titles when pool is too small to separate them', () => {
+    const candidates = [
+      mkTitle({
+        id: '00000000-0000-0000-0000-000000000401',
+        title: 'Dune: Part One',
+        directors: ['Denis Villeneuve'],
+      }),
+      mkTitle({
+        id: '00000000-0000-0000-0000-000000000402',
+        title: 'Dune: Part Two',
+        directors: ['Denis Villeneuve'],
+      }),
+    ];
+    const { cards } = composeDeck({
+      candidates,
+      taste: noTaste,
+      ownedServiceIds: [],
+      passedRecently: new Set(),
+      shownLast7d: new Set(),
+      excludeIds: new Set(),
+      targetSize: 2,
+    });
+    expect(cards).toHaveLength(2);
+  });
+
+  it('applies Flixy engagement stats only when impressions exist and propagates reasons', () => {
+    const sparse = mkTitle({
+      id: '00000000-0000-0000-0000-000000000501',
+      popularity: 500,
+    });
+    const mature = mkTitle({
+      id: '00000000-0000-0000-0000-000000000502',
+      popularity: 500,
+    });
+    const { cards } = composeDeck({
+      candidates: [sparse, mature],
+      taste: noTaste,
+      ownedServiceIds: [],
+      passedRecently: new Set(),
+      shownLast7d: new Set(),
+      excludeIds: new Set(),
+      targetSize: 2,
+      engagementStats: {
+        [sparse.id]: { impressions: 0, wilsonScore: 1 },
+        [mature.id]: { impressions: 40, wilsonScore: 0.9 },
+      },
+      recommendationReasons: {
+        [mature.id]: { kind: 'because_loved', seedTitle: 'Arrival' },
+      },
+    });
+    expect(cards[0]?.title.id).toBe(mature.id);
+    expect(cards[0]?.trace.reason).toEqual({ kind: 'because_loved', seedTitle: 'Arrival' });
+    expect(cards[0]?.trace.positiveFactors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ factor: 'flixy_engagement' })]),
+    );
+    expect(cards[1]?.trace.positiveFactors.some((f) => f.factor === 'flixy_engagement')).toBe(
+      false,
+    );
   });
 });

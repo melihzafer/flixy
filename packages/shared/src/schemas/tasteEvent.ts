@@ -10,6 +10,10 @@ export const TasteEventTypeSchema = z.enum([
   'considered_save',
   // Explicit "never show me this" from the deck or title screen.
   'not_interested',
+  // Feed-quality pulse responses (adjust session exploration, no genre weight).
+  'feed_pulse_good',
+  'feed_pulse_bad',
+  'feed_pulse_variety',
 ]);
 export type TasteEventType = z.infer<typeof TasteEventTypeSchema>;
 

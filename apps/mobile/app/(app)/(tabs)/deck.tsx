@@ -26,6 +26,7 @@ import {
   SWIPE_TASTE_WEIGHTS,
   type SwipeDirection,
   type SwipeEvent,
+  type Title,
 } from '@flixy/shared';
 
 import { ActionButton } from '../../../src/components/ActionButton';
@@ -35,6 +36,7 @@ import { SaveNudge } from '../../../src/components/SaveNudge';
 import { Screen } from '../../../src/components/Screen';
 import { Text } from '../../../src/components/Text';
 import { useSession } from '../../../src/features/auth/useSession';
+import { FeedPulseBanner, type FeedPulseChoice } from '../../../src/features/deck/FeedPulseBanner';
 import { FilterSheet } from '../../../src/features/deck/FilterSheet';
 import { useDeckFilters } from '../../../src/features/deck/filterStore';
 import { type DeckDiagnostics, useDeck } from '../../../src/features/deck/hooks';
@@ -132,6 +134,7 @@ export default function DeckScreen() {
     isLoading,
     isError,
     error,
+    boostVariety,
     refetch,
   } = useDeck({
     mood: activeMood,
@@ -150,6 +153,10 @@ export default function DeckScreen() {
   const advancedFiltersGate = useRequireEntitlement('advanced_filters');
   const [discoverySession, setDiscoverySession] = useState<DiscoverySessionResult | null>(null);
   const [sessionSwipeCount, setSessionSwipeCount] = useState(0);
+  const [pulseVisible, setPulseVisible] = useState(false);
+  const pulseSwipeCountRef = useRef(0);
+  const lastPulseBlockRef = useRef(0);
+  const lastPulseCardRef = useRef<Title | null>(null);
   const sessionKeyRef = useRef<string | null>(null);
   const discoveryRequestRef = useRef(0);
   const swipeInFlightRef = useRef(false);
@@ -391,6 +398,17 @@ export default function DeckScreen() {
   const recommendationReason = useCallback(
     (card: DeckCard) => {
       if (blindDate) return undefined;
+      if (
+        card.trace.reason?.kind === 'because_loved' ||
+        card.trace.reason?.kind === 'cooccurrence'
+      ) {
+        if (card.trace.reason.seedTitle) {
+          return t('deck.reason.becauseLoved', 'Because you loved {{title}}', {
+            title: card.trace.reason.seedTitle,
+          });
+        }
+        return t('deck.reason.similarPick', 'Picked from your favorites');
+      }
       const factor = card.trace.positiveFactors.find(({ factor }) => factor !== 'stable_jitter');
       switch (factor?.factor) {
         case 'availability':
@@ -506,6 +524,13 @@ export default function DeckScreen() {
         }));
         setSwipedIds((prev) => [...prev, card.title.id]);
         setSessionSwipeCount((count) => count + 1);
+        pulseSwipeCountRef.current += 1;
+        lastPulseCardRef.current = card.title;
+        const pulseBlock = Math.floor(pulseSwipeCountRef.current / 40);
+        if (pulseBlock > lastPulseBlockRef.current && dir !== 'down') {
+          lastPulseBlockRef.current = pulseBlock;
+          setPulseVisible(true);
+        }
         if (dir === 'right' || dir === 'up') setSavedCount((count) => count + 1);
 
         if (isPreviewUser && !nudgeFired.current) {
@@ -1302,6 +1327,29 @@ export default function DeckScreen() {
               key={seenTarget.titleId}
               target={seenTarget}
               onDone={dismissSeenTarget}
+            />
+          </View>
+        </View>
+      ) : pulseVisible ? (
+        <View style={{ height: 0, zIndex: 40 }}>
+          <View style={{ position: 'absolute', left: 0, right: 0, bottom: 4 }}>
+            <FeedPulseBanner
+              onSelect={(choice: FeedPulseChoice) => {
+                const targetTitle = lastPulseCardRef.current ?? visible[0]?.title ?? null;
+                const eventType =
+                  choice === 'good'
+                    ? 'feed_pulse_good'
+                    : choice === 'bad'
+                      ? 'feed_pulse_bad'
+                      : 'feed_pulse_variety';
+                if (targetTitle) {
+                  void recordTasteEvent(eventType, targetTitle);
+                }
+                if (choice === 'bad' || choice === 'variety') {
+                  boostVariety();
+                }
+              }}
+              onDismiss={() => setPulseVisible(false)}
             />
           </View>
         </View>

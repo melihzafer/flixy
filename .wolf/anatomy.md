@@ -1,7 +1,7 @@
 # anatomy.md
 
-> Auto-maintained by OpenWolf. Last scanned: 2026-11-25T17:42:04.117Z
-> Files: 554 tracked | Anatomy hits: 0 | Misses: 0
+> Auto-maintained by OpenWolf. Last scanned: 2026-11-25T18:21:00.740Z
+> Files: 570 tracked | Anatomy hits: 0 | Misses: 0
 
 ## ../../Dev/Temp/claude/fc02055dee610355/ee0fa024-a4f4-4186-a851-de8441c052c9/scratchpad/
 
@@ -13,6 +13,7 @@
 
 ## ../../Dev/Temp/flixy-verify/
 
+- `card.py` — read, write, sub (~2465 tok)
 - `catalog.py` — ', start) (~1525 tok)
 - `invoke.js` — Calls one edge function with the cron secret: node invoke.js <name> '<json body>' (~176 tok)
 - `lib.js` — Creates (once) a confirmed staging test account; the password never gets printed. (~416 tok)
@@ -20,6 +21,7 @@
 - `secrets.js` — Copies the keys the edge functions need from .env.local into Supabase. Values are never printed. (~635 tok)
 - `seed.js` — Loads popular + top-rated titles through the project's own ingest CLI, 60 ids per run. (~530 tok)
 - `server.js` — Serves apps/web/dist with the headers from apps/web/vercel.json (local stand-in for a preview). (~403 tok)
+- `share_page.py` — The user's public page, if switched on. */\n  link?: string | null | undefined;\n  onClose: () => vo (~2031 tok)
 - `step1.js` — Declares user (~357 tok)
 - `step2.js` — Declares browser (~515 tok)
 - `step3.js` — Declares shot (~1326 tok)
@@ -27,6 +29,7 @@
 - `step5.js` — Declares shot (~834 tok)
 - `step6.js` — Declares browser (~429 tok)
 - `step7.js` — Declares browser (~705 tok)
+- `step8.js` — Declares browser (~410 tok)
 
 ## ./
 
@@ -882,26 +885,51 @@
 
 ## apps/mobile/src/features/taste/
 
+- `AskAiSheet.tsx` — Longer links get truncated or rejected, so the user pastes instead. (~2778 tok)
 - `dwell.ts` — Pure dwell-time rules (no react-native imports so they stay unit-testable). (~281 tok)
+- `publicPage.ts` — Thrown when another user already owns the chosen name. (~965 tok)
+- `PublicPageSheet.tsx` — Turns the public taste page on or off, and shares its link. (~1959 tok)
 - `RatingSheet.tsx` — Score out of 10 in 0.1 steps: drag the bar for speed, +/- for precision, (~2244 tok)
 - `ReactionChips.tsx` — One-tap opinion on a watched title. Tapping the selected chip clears it. (~977 tok)
 - `SeenReactionBar.tsx` — Floats over the deck after a "Seen" swipe. It never blocks the next card and (~923 tok)
+- `TasteCard.tsx` — "Your taste" portfolio on the profile tab, with the AI hand-off. (~1621 tok)
 - `TitleOpinion.tsx` — "How was it?" block for a title the user has watched: chips plus a score. (~557 tok)
 
 ## apps/mobile/src/features/taste/__tests__/
 
 - `dwell.test.ts` (~268 tok)
 
+## apps/web/api/
+
+- `_render.js` — Renders a published taste snapshot. Everything in it is user-controlled data: (~1338 tok)
+- `u.js` — Public taste page: /u/<handle> (HTML) and /u/<handle>.md (for AI assistants). (~531 tok)
+
+## apps/web/test/
+
+- `render.test.js` — Declares test (~470 tok)
+
 ## packages/shared/src/
 
+- `publicTaste.ts` — Exactly what becomes public. Anything not listed here stays private. (~438 tok)
 - `rating.ts` — Taste weight of each quick chip; an unrated "Seen" is only a weak positive. (~642 tok)
+- `tasteProfile.ts` — One watchlist title with the metadata needed to describe the user's taste. (~904 tok)
+- `tastePrompt.ts` — Headings are passed in so the prompt follows the app language. (~586 tok)
 
 ## packages/shared/src/__tests__/
 
+- `publicTaste.test.ts` — Declares entry (~428 tok)
 - `rating.test.ts` (~608 tok)
+- `tasteProfile.test.ts` — Declares ProfileEntry (~1034 tok)
 
 ## supabase/migrations/
 
 - `0043_catalogue_pipeline_live.sql` — 0043_catalogue_pipeline_live.sql (~530 tok)
 - `0044_music_genre_and_embed_batch.sql` — 0044_music_genre_and_embed_batch.sql (~146 tok)
-- `apps/mobile/src/features/deck/sessionAffinity.ts` — pure rerank of not-yet-visible deck cards from session reactions (~600 tok)
+- `0045_public_taste_pages.sql` — 0045_public_taste_pages.sql (~587 tok)
+- `supabase/migrations/0045_public_taste_pages.sql` — opt-in public page table + read RPC
+- `packages/shared/src/publicTaste.ts` — exactly what becomes public (~500 tok)
+- `apps/web/api/u.js`, `apps/web/api/_render.js` — server-rendered /u/<handle> + .md
+- `apps/mobile/src/features/taste/publicPage.ts`, `PublicPageSheet.tsx` — publish/refresh/off
+- `supabase/migrations/0046_taste_events_and_cooccurrence.sql` — taste_events RLS table, engagement stats (Wilson) + cooccurrence RPCs, guarded pg_cron schedules
+- `apps/mobile/src/features/taste/sync.ts`, `__tests__/sync.test.ts` — AsyncStorage-backed offline batch sync queue for taste_events
+- `apps/mobile/src/features/deck/FeedPulseBanner.tsx` — non-blocking 40-swipe feed-quality pulse banner

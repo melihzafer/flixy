@@ -16,6 +16,7 @@ import { AvatarIcon } from '../../../src/features/profile/avatars';
 import { toProfilePreferenceDisplay } from '../../../src/features/profile/display';
 import { useProfile } from '../../../src/features/profile/hooks';
 import { useSwipeCount } from '../../../src/features/swipe/hooks';
+import { TasteCard } from '../../../src/features/taste/TasteCard';
 import { events } from '../../../src/features/telemetry/events';
 import { useWatchlist } from '../../../src/features/watchlist/hooks';
 import { colors, fonts } from '../../../src/theme/tokens';
@@ -128,6 +129,8 @@ export default function ProfileScreen() {
           </View>
         ))}
       </View>
+
+      <TasteCard entries={watchlist} />
 
       {/* Preferences — single entry to the unified Settings hub.
           High-frequency, non-destructive: sits at the top so the user's

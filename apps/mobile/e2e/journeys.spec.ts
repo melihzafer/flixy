@@ -135,10 +135,10 @@ test.describe('User journeys (web)', () => {
     await box.fill('Heat');
     await expect(page.getByText(/No results for/)).toBeVisible({ timeout: 15_000 });
 
-    // Detay: bilinmeyen baslik hata ekranina duser ve geri donus sunar
+    // Detay: bilinmeyen baslik not-found ekranina duser ve geri donus sunar
     await page.goto('/title/999999');
     await settle(page);
-    await expect(page.getByText('Something went wrong')).toBeVisible();
+    await expect(page.getByText('Not found')).toBeVisible();
 
     // Ayarlar ekranlari acilir (oturumsuz ise karsilama/giris yonlendirmesi de kabul)
     for (const route of ['/settings', '/settings-services', '/settings-genres']) {

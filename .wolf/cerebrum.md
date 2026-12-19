@@ -157,3 +157,7 @@
 - [2026-11-25] Deck queue invariant allows reordering ONLY beyond the 3 visible unswiped cards (`rerankTail`), applied by mutating the queue once per swipe.
 - [2026-11-25] Edge free tier: embed-titles works at batchSize 10-20 only; catalogue backfill_step always hits WORKER_RESOURCE_LIMIT. Load more titles with `packages/catalogue-ingest` CLI locally (--write --movie=ids --tv=ids).
 - [2026-11-25] User writes in Turkish casually; answer in Turkish when they do.
+- [2026-11-25] The web service worker fetches TMDB images itself, so `connect-src` in apps/web/vercel.json must include image.tmdb.org (img-src alone is not enough). Check CSP with serviceWorkers allowed.
+- [2026-11-25] Vercel project is `flixy` (root apps/web, production branch main, domain flixy-web.vercel.app). `/u/<handle>` rewrites live in apps/web/vercel.json before the SPA fallback.
+- [2026-12-19] On Windows pwsh, `opencode run` hangs waiting for stdin unless stdin is closed (`$null | opencode run ...`). Avoid nested `orchestrator` background waits in headless mode when running multiple jobs; keep parallel jobs single-shot or strictly scoped.
+- [2026-12-19] Run Biome directly via `rtk bypass pnpm exec biome check apps packages scripts` (RTK wraps `pnpm lint` as ESLint JSON parsing, and untracked `founder/`/`.impeccable/` JSONs fail root-wide formatting).

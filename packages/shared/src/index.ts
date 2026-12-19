@@ -14,3 +14,6 @@ export * from './schemas/watchlist';
 export * from './composer';
 export * from './taste';
 export * from './rating';
+export * from './tasteProfile';
+export * from './tastePrompt';
+export * from './publicTaste';

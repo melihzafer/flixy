@@ -200,6 +200,6 @@ test.describe('Flixy visual and UX audit', () => {
 
     await page.goto('/title/1');
     await settle(page, '/title/1');
-    await expect(page.getByText('Something went wrong')).toBeVisible();
+    await expect(page.getByText('Not found')).toBeVisible();
   });
 });

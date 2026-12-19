@@ -226,6 +226,18 @@
       "bodyDone": "Start a fresh reel, revisit your picks, or unlock unlimited discovery.",
       "startAnother": "Start another reel",
       "openWatchlist": "Open watchlist"
+    },
+    "reason": {
+      "becauseLoved": "Because you loved {{title}}",
+      "similarPick": "Picked from your favorites"
+    },
+    "feedPulse": {
+      "prompt": "Are these picks hitting?",
+      "good": "Hitting",
+      "bad": "Off",
+      "variety": "More variety",
+      "thanks": "Got it — tuning your next picks.",
+      "dismiss": "Dismiss"
     }
   },
   "watchlist": {
@@ -829,7 +841,12 @@
       "erase": "Erase local data",
       "erasing": "Erasing",
       "eraseValue": "This device",
-      "eraseSub": "Removes your profile, watchlist, swipe history, and saved login from this device only."
+      "eraseSub": "Removes your profile, watchlist, swipe history, and saved login from this device only.",
+      "publicTaste": "Public taste profile",
+      "publicTasteSub": "Let AI assistants and friends read your taste at flixy-web.vercel.app/u/handle.",
+      "publicTasteOn": "On · @{{handle}}",
+      "publicTasteOff": "Off",
+      "publicTasteSignIn": "Sign in"
     },
     "help": {
       "title": "Help & support",
@@ -1069,6 +1086,53 @@
     "rateQueue": "Rate your seen titles ({{count}})",
     "notInterested": "Not interested",
     "hiddenForever": "Got it. You won't see this again.",
-    "undoHidden": "Hidden {{title}}"
+    "undoHidden": "Hidden {{title}}",
+    "ai": {
+      "title": "Ask an AI",
+      "subtitle": "Flixy writes your taste down for ChatGPT, Claude or any assistant. Only the one you pick receives it.",
+      "tonight": "A movie for tonight",
+      "binge": "A series to binge",
+      "different": "Something different",
+      "custom": "Or ask in your own words",
+      "openIn": "Open in {{name}}",
+      "copy": "Copy the text",
+      "share": "Share…",
+      "copied": "Copied. Paste it into your AI chat.",
+      "copyFailed": "Couldn't copy. Use Share instead.",
+      "openFailed": "Couldn't open it. The text is copied.",
+      "intro": "My movie and series taste (from Flixy)",
+      "request": "What I want now",
+      "context": "About me",
+      "region": "Country",
+      "services": "I subscribe to",
+      "genres": "Favourite genres",
+      "seen": "Already seen",
+      "saved": "Already on my list",
+      "movie": "movie",
+      "series": "series",
+      "instructions": "Recommend 10 titles that fit my taste and request. Do not repeat anything listed above. Explain each in one line and say where I can watch it in my country."
+    },
+    "card": {
+      "title": "Your taste",
+      "empty": "Save a few titles or rate what you have seen, and your taste shows up here.",
+      "rated": "Rated: {{count}}",
+      "average": "Average: {{score}}",
+      "split": "{{movies}}% movies · {{series}}% series"
+    },
+    "public": {
+      "title": "Share my taste",
+      "explain": "Anyone with the link can see your name, country, favourite genres, the titles you saved or watched and your scores. Give the link to a friend or an AI. You can switch it off at any time.",
+      "needAccount": "Create an account to publish your taste page.",
+      "copy": "Copy link",
+      "copied": "Link copied",
+      "view": "View my page",
+      "off": "Make private again",
+      "handle": "Your page name",
+      "publish": "Make my page public",
+      "isPublic": "Public page: on",
+      "taken": "That name is taken. Try another one.",
+      "failed": "Couldn't update your page. Please try again.",
+      "invalid": "3-20 characters: a-z, 0-9 and _"
+    }
   }
 }
