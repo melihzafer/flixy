@@ -25,7 +25,7 @@ jest.mock('../../../lib/supabase', () => ({
   },
 }));
 
-import { __schemas } from '../hooks';
+import { __schemas, mergeGenreCatalogue, mergeServiceCatalogue } from '../hooks';
 
 describe('onboarding preference schema', () => {
   it('accepts local-first user ids used by anonymous and email sessions', () => {
@@ -42,5 +42,32 @@ describe('onboarding preference schema', () => {
     expect(__schemas.PrefsRowSchema.parse({ user_id: 'user-qa@flixy.app', ...base }).user_id).toBe(
       'user-qa@flixy.app',
     );
+  });
+});
+
+describe('catalogue merge', () => {
+  it('keeps only region-available services the client can map, ordered by rank', () => {
+    const out = mergeServiceCatalogue(
+      [
+        { id: 'hulu', name: 'Hulu', regions: ['US'], display_rank: 60 },
+        { id: 'netflix', name: 'Netflix', regions: ['US', 'TR'], display_rank: 10 },
+        // BluTV has no current TMDB provider, so it stays hidden.
+        { id: 'blutv', name: 'BluTV', regions: ['US'], display_rank: 90 },
+      ],
+      'US',
+    );
+    expect(out.map((s) => s.id)).toEqual(['netflix', 'hulu']);
+    expect(
+      mergeServiceCatalogue([{ id: 'hulu', name: 'Hulu', regions: ['US'], display_rank: 1 }], 'TR'),
+    ).toEqual([]);
+  });
+
+  it('drops genres without a local label/TMDB mapping', () => {
+    const out = mergeGenreCatalogue([
+      { id: 'drama', display_rank: 70 },
+      { id: 'not_a_genre', display_rank: 160 },
+      { id: 'action', display_rank: 10 },
+    ]);
+    expect(out.map((g) => g.id)).toEqual(['action', 'drama']);
   });
 });

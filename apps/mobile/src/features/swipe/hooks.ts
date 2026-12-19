@@ -1,7 +1,6 @@
 import NetInfo from '@react-native-community/netinfo';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
-import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { SwipeDirection, SwipeEvent, SwipeTitleSnapshot } from '@flixy/shared';
@@ -15,6 +14,7 @@ import { useProfile } from '../profile/hooks';
 import { events } from '../telemetry/events';
 import { watchlistQueue } from '../watchlist/queue';
 import { watchlistStore } from '../watchlist/store';
+import { swipeRecordedHaptic } from './haptics';
 import { useSwipeQueue } from './queue';
 
 /**
@@ -47,19 +47,23 @@ export function useSwipeSession() {
   return sessionIdRef.current;
 }
 
-function hapticFor(dir: SwipeDirection): Promise<void> {
-  // FSD 4.4.2: directional haptic feedback. Reanimated UI-thread runs the
-  // animation; haptics fire on the JS thread once the swipe commits.
-  switch (dir) {
-    case 'right':
-      return Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    case 'left':
-      return Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    case 'up':
-      return Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    case 'down':
-      return Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }
+/**
+ * Taste + exclusion queries re-read the whole swipe/watchlist history, so
+ * refetching them after every single swipe burns CPU and mobile data as the
+ * history grows (DECK-14). Coalesce a burst of swipes/undos into one refetch.
+ * The deck already hides this session's swipes locally, so a short delay is
+ * invisible to the user.
+ */
+const HISTORY_INVALIDATE_DEBOUNCE_MS = 4000;
+let historyInvalidateTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleHistoryInvalidation(qc: QueryClient): void {
+  if (historyInvalidateTimer) clearTimeout(historyInvalidateTimer);
+  historyInvalidateTimer = setTimeout(() => {
+    historyInvalidateTimer = null;
+    void qc.invalidateQueries({ queryKey: ['taste_signal'] });
+    void qc.invalidateQueries({ queryKey: ['deck_exclusions'] });
+  }, HISTORY_INVALIDATE_DEBOUNCE_MS);
 }
 
 export function useRecordSwipe() {
@@ -94,7 +98,8 @@ export function useRecordSwipe() {
         genres: args.titleSnapshot?.genres ?? args.genres,
         titleSnapshot: args.titleSnapshot,
       };
-      void hapticFor(args.direction);
+      // Gesture swipes already buzzed at release; this covers the button path.
+      swipeRecordedHaptic(args.direction);
       await enqueue(event);
       events.swipeCommitted({
         titleId: args.titleId,
@@ -135,9 +140,8 @@ export function useRecordSwipe() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['watchlist'] });
-      qc.invalidateQueries({ queryKey: ['taste_signal'] });
-      qc.invalidateQueries({ queryKey: ['deck_exclusions'] });
       qc.invalidateQueries({ queryKey: ['swipes'] });
+      scheduleHistoryInvalidation(qc);
     },
   });
 }
@@ -170,9 +174,8 @@ export function useUndoSwipe() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['watchlist'] });
-      qc.invalidateQueries({ queryKey: ['taste_signal'] });
-      qc.invalidateQueries({ queryKey: ['deck_exclusions'] });
       qc.invalidateQueries({ queryKey: ['swipes'] });
+      scheduleHistoryInvalidation(qc);
     },
   });
 }

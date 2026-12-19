@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
 import { Check, ChevronLeft } from 'lucide-react-native';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { confirmAction } from '../lib/confirmAction';
 import { colors, fonts, radii, spacing } from '../theme/tokens';
 import { Screen } from './Screen';
 import { SectionLabel } from './SectionLabel';
@@ -14,6 +16,8 @@ type SettingsPageProps = {
   children: ReactNode;
   showBack?: boolean;
   bodyInset?: boolean;
+  /** true iken Back, kaydedilmemis degisiklikler icin onay ister. */
+  hasUnsavedChanges?: boolean;
 };
 
 export function SettingsPage({
@@ -22,15 +26,32 @@ export function SettingsPage({
   children,
   showBack = true,
   bodyInset = true,
+  hasUnsavedChanges = false,
 }: SettingsPageProps) {
   const router = useRouter();
+  const { t } = useTranslation();
 
-  const goBack = () => {
+  const leave = () => {
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace('/(app)/(tabs)/profile');
     }
+  };
+
+  const goBack = () => {
+    if (!hasUnsavedChanges) {
+      leave();
+      return;
+    }
+    confirmAction({
+      title: t('common.discardTitle', 'Discard changes?'),
+      message: t('common.discardBody', 'Your unsaved changes will be lost.'),
+      confirmLabel: t('common.discard', 'Discard'),
+      cancelLabel: t('common.keepEditing', 'Keep editing'),
+      destructive: true,
+      onConfirm: leave,
+    });
   };
 
   return (
@@ -39,7 +60,7 @@ export function SettingsPage({
         {showBack ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Back"
+            accessibilityLabel={t('common.back', 'Back')}
             hitSlop={12}
             onPress={goBack}
             testID="settings-back-button"
@@ -47,7 +68,7 @@ export function SettingsPage({
           >
             <View style={styles.backInner}>
               <ChevronLeft size={20} color={colors.text} strokeWidth={2.2} />
-              <Text style={styles.backLabel}>Back</Text>
+              <Text style={styles.backLabel}>{t('common.back', 'Back')}</Text>
             </View>
           </Pressable>
         ) : null}
@@ -69,7 +90,7 @@ export function SelectOption({
   disabled,
 }: {
   label: string;
-  description?: string;
+  description?: string | undefined;
   selected?: boolean;
   onPress: () => void;
   disabled?: boolean;

@@ -1,9 +1,23 @@
 import { gzipSync } from 'node:zlib';
 
-import { PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { ContentType, OfferType } from './types';
+
+/**
+ * LITE-21: agir @aws-sdk/client-s3 yerine yalnizca PutObject'e ihtiyac var.
+ * Soyutlama: gercek uygulama r2Client.ts (aws4fetch), testlerde sahte yazici.
+ */
+export type R2ObjectWriter = {
+  putObject(input: {
+    bucket: string;
+    key: string;
+    body: string | Uint8Array;
+    contentType: string;
+    contentEncoding?: string | undefined;
+    cacheControl?: string;
+  }): Promise<void>;
+};
 
 const DEFAULT_BATCH_SIZE = 500;
 const MAX_BATCH_SIZE = 2000;
@@ -105,19 +119,21 @@ type R2TitleIndexSource = Pick<
 
 export type ExportCatalogueToR2Options = {
   supabase: SupabaseClient;
-  s3: S3Client;
+  r2: R2ObjectWriter;
   bucket: string;
-  prefix?: string;
-  batchSize?: number;
-  includeHidden?: boolean;
-  includeAdult?: boolean;
-  limit?: number;
-  gzip?: boolean;
-  uploadConcurrency?: number;
-  startOffset?: number;
-  objectsOnly?: boolean;
-  indexOnly?: boolean;
-  onProgress?: (progress: { titleCount: number; objectCount: number; batchCount: number }) => void;
+  prefix?: string | undefined;
+  batchSize?: number | undefined;
+  includeHidden?: boolean | undefined;
+  includeAdult?: boolean | undefined;
+  limit?: number | undefined;
+  gzip?: boolean | undefined;
+  uploadConcurrency?: number | undefined;
+  startOffset?: number | undefined;
+  objectsOnly?: boolean | undefined;
+  indexOnly?: boolean | undefined;
+  onProgress?:
+    | ((progress: { titleCount: number; objectCount: number; batchCount: number }) => void)
+    | undefined;
 };
 
 export type ExportCatalogueToR2Result = {
@@ -266,8 +282,8 @@ function toTitleIndexEntry(
 
 export function buildR2TitleDocument(input: {
   title: R2ExportTitleRow;
-  availability?: R2ExportAvailabilityRow[];
-  videos?: R2ExportVideoRow[];
+  availability?: R2ExportAvailabilityRow[] | undefined;
+  videos?: R2ExportVideoRow[] | undefined;
 }): R2TitleDocument {
   return {
     ...input.title,
@@ -277,23 +293,21 @@ export function buildR2TitleDocument(input: {
 }
 
 async function putJson(input: {
-  s3: S3Client;
+  r2: R2ObjectWriter;
   bucket: string;
   key: string;
   body: unknown;
-  gzip?: boolean;
+  gzip?: boolean | undefined;
 }) {
   const json = JSON.stringify(input.body);
-  await input.s3.send(
-    new PutObjectCommand({
-      Bucket: input.bucket,
-      Key: input.key,
-      Body: input.gzip === false ? json : gzipSync(Buffer.from(json, 'utf8')),
-      ContentType: 'application/json',
-      ContentEncoding: input.gzip === false ? undefined : 'gzip',
-      CacheControl: 'public, max-age=3600',
-    }),
-  );
+  await input.r2.putObject({
+    bucket: input.bucket,
+    key: input.key,
+    body: input.gzip === false ? json : gzipSync(Buffer.from(json, 'utf8')),
+    contentType: 'application/json',
+    contentEncoding: input.gzip === false ? undefined : 'gzip',
+    cacheControl: 'public, max-age=3600',
+  });
 }
 
 async function fetchChildRows(
@@ -405,7 +419,7 @@ export async function exportCatalogueToR2(
       titles.map((title) => async () => {
         const key = objectKeyForTitle(prefix, title, options.gzip);
         await putJson({
-          s3: options.s3,
+          r2: options.r2,
           bucket: options.bucket,
           key,
           body: buildR2TitleDocument({
@@ -435,7 +449,7 @@ export async function exportCatalogueToR2(
   const titleManifestKey = manifestKey(prefix);
   if (writeIndex) {
     await putJson({
-      s3: options.s3,
+      r2: options.r2,
       bucket: options.bucket,
       key: titleIndexKey,
       body: index,
@@ -446,7 +460,7 @@ export async function exportCatalogueToR2(
 
   if (writeIndex) {
     await putJson({
-      s3: options.s3,
+      r2: options.r2,
       bucket: options.bucket,
       key: titleManifestKey,
       body: {

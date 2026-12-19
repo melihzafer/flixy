@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '../../src/components/Button';
@@ -25,7 +26,20 @@ const ERROR_KEYS: Record<PromoRedemptionReason, string> = {
   promo_unknown_error: 'settingsPages.promo.errors.promo_unknown_error',
 };
 
+// Varsayilan Ingilizce metinler (anahtar locale dosyasinda yoksa gosterilir).
+const ERROR_DEFAULTS: Record<PromoRedemptionReason, string> = {
+  auth_required: 'Sign in to redeem a promo code.',
+  invalid_promo_code: 'That code is not valid. Check it and try again.',
+  promo_inactive: 'This code is not active yet.',
+  promo_expired: 'This code has expired.',
+  promo_sold_out: 'This code has reached its redemption limit.',
+  promo_already_redeemed: 'You have already redeemed this code.',
+  promo_unavailable: 'Promo redemption is unavailable right now. Try again later.',
+  promo_unknown_error: 'Something went wrong. Try again or contact support.',
+};
+
 export default function SettingsPromo() {
+  const { t } = useTranslation();
   const { data: auth } = useSession();
   const redeem = useRedeemPromoCode();
   const [code, setCode] = useState('');
@@ -53,10 +67,11 @@ export default function SettingsPromo() {
           if (result.ok) {
             setSuccess({ planId: result.plan_id, days: result.duration_days });
           } else {
-            setError(ERROR_KEYS[result.reason]);
+            setError(t(ERROR_KEYS[result.reason], ERROR_DEFAULTS[result.reason]));
           }
         },
-        onError: () => setError(ERROR_KEYS.promo_unknown_error),
+        onError: () =>
+          setError(t(ERROR_KEYS.promo_unknown_error, ERROR_DEFAULTS.promo_unknown_error)),
       },
     );
   };
@@ -68,14 +83,27 @@ export default function SettingsPromo() {
           <View style={styles.successIcon}>
             <Sparkles size={28} color={colors.accent} />
           </View>
-          <Text style={styles.successTitle}>{'You are unlocked'}</Text>
+          <Text style={styles.successTitle}>
+            {t('settingsPages.promo.successTitle', 'You are unlocked')}
+          </Text>
           <Text style={styles.successBody}>
             {success.days === null
-              ? `Flixy ${PLAN_NAMES[success.planId]} is now active with no expiry.`
-              : `Flixy ${PLAN_NAMES[success.planId]} is active for ${success.days} days.`}
+              ? t('settingsPages.promo.successBodyPerpetual', {
+                  defaultValue: 'Flixy {{plan}} is now active with no expiry.',
+                  plan: PLAN_NAMES[success.planId],
+                })
+              : t('settingsPages.promo.successBodyTimed', {
+                  defaultValue: 'Flixy {{plan}} is active for {{days}} days.',
+                  plan: PLAN_NAMES[success.planId],
+                  days: success.days,
+                })}
           </Text>
           <View style={styles.successCta}>
-            <Button label="Got it" variant="primary" onPress={() => router.back()} />
+            <Button
+              label={t('settingsPages.promo.successCta', 'Got it')}
+              variant="primary"
+              onPress={() => router.back()}
+            />
           </View>
         </View>
       </Screen>
@@ -86,13 +114,15 @@ export default function SettingsPromo() {
     <Screen scroll>
       <View style={styles.body}>
         <View style={styles.headerGap}>
-          <Text style={styles.title}>{'Promo code'}</Text>
-          <Text style={styles.subtitle}>{'Redeem a code to unlock or extend a Flixy plan.'}</Text>
+          <Text style={styles.title}>{t('settingsPages.promo.title', 'Promo code')}</Text>
+          <Text style={styles.subtitle}>
+            {t('settingsPages.promo.subtitle', 'Redeem a code to unlock or extend a Flixy plan.')}
+          </Text>
         </View>
 
         <Input
-          label="Promo code"
-          placeholder="Enter your code"
+          label={t('settingsPages.promo.label', 'Promo code')}
+          placeholder={t('settingsPages.promo.placeholder', 'Enter your code')}
           value={code}
           onChangeText={(next) => {
             setCode(next.toUpperCase().replace(/\s+/g, ''));
@@ -102,15 +132,24 @@ export default function SettingsPromo() {
           autoCorrect={false}
           error={error}
           editable={!redeem.isPending}
-          accessibilityLabel="Promo code input"
+          accessibilityLabel={t('settingsPages.promo.label', 'Promo code')}
         />
 
         {isAnonymous ? (
-          <Text style={styles.anonHint}>{'Create an account first to redeem a promo code.'}</Text>
+          <Text style={styles.anonHint}>
+            {t(
+              'settingsPages.promo.anonymousHint',
+              'Create an account first to redeem a promo code.',
+            )}
+          </Text>
         ) : null}
 
         <Button
-          label={redeem.isPending ? 'Redeeming' : 'Redeem code'}
+          label={
+            redeem.isPending
+              ? t('settingsPages.promo.submitting', 'Redeeming')
+              : t('settingsPages.promo.submit', 'Redeem code')
+          }
           variant="primary"
           loading={redeem.isPending}
           disabled={!canSubmit}

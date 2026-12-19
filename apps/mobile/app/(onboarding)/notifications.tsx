@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Linking, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Screen } from '../../src/components/Screen';
@@ -53,31 +53,45 @@ export default function NotificationsStep() {
   const update = useUpdatePreferences();
   const { data: session } = useSession();
   const [busy, setBusy] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const working = busy || update.isPending;
 
   const finish = (enabled: boolean) => {
+    setSaveFailed(false);
     update.mutate(
       {
         notifications_enabled: enabled,
         onboarding_completed_at: new Date().toISOString(),
       },
-      { onSuccess: () => router.replace('/(app)') },
+      {
+        onSuccess: () => router.replace('/(app)'),
+        onError: (e) => {
+          logger.warn('notifications.finish failed', { message: (e as Error).message });
+          setSaveFailed(true);
+        },
+      },
     );
   };
 
   const onAllow = async () => {
+    if (working) return;
     setBusy(true);
+    setDenied(false);
     try {
       const userId = session?.user?.id;
       if (userId) {
         const token = await requestPushPermissionAndRegister(userId);
-        finish(!!token);
+        if (token) finish(true);
+        else setDenied(true);
       } else {
         const granted = await requestPermissionOnly();
-        finish(granted);
+        if (granted) finish(true);
+        else setDenied(true);
       }
     } catch (e) {
       logger.warn('notifications.request failed', { message: (e as Error).message });
-      finish(false);
+      setDenied(true);
     } finally {
       setBusy(false);
     }
@@ -124,7 +138,6 @@ export default function NotificationsStep() {
           </Text>
         </View>
         <Text
-          numberOfLines={2}
           style={{
             fontFamily: fonts.display,
             fontSize: 28,
@@ -133,10 +146,9 @@ export default function NotificationsStep() {
             lineHeight: 34,
             maxWidth: 320,
             paddingHorizontal: 8,
-            flexShrink: 0,
           }}
         >
-          {t('onboarding.notificationsTitle')}
+          {t('onboarding.notificationsTitle', 'Stay in the loop')}
         </Text>
         <Text
           style={{
@@ -148,9 +160,57 @@ export default function NotificationsStep() {
             fontFamily: fonts.body,
           }}
         >
-          We'll let you know when titles leave your services, or when something new lands that
-          you'll love.
+          {t(
+            'onboarding.notificationsHelp',
+            "We'll let you know when titles leave your services, or when something new lands that you'll love.",
+          )}
         </Text>
+        {denied ? (
+          <View style={{ alignItems: 'center', gap: 8 }}>
+            <Text
+              style={{
+                fontSize: 13,
+                color: colors.left,
+                textAlign: 'center',
+                lineHeight: 20,
+                maxWidth: 300,
+                fontFamily: fonts.body,
+              }}
+            >
+              {t(
+                'onboarding.notificationsDenied',
+                'Notifications are off. You can turn them on any time in your phone settings.',
+              )}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                Linking.openSettings().catch((e) =>
+                  logger.warn('notifications.openSettings failed', { message: String(e) }),
+                );
+              }}
+              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }}
+            >
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: colors.accent }}>
+                {t('onboarding.notificationsOpenSettings', 'Open settings')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {saveFailed ? (
+          <Text
+            style={{
+              fontSize: 13,
+              color: colors.left,
+              textAlign: 'center',
+              lineHeight: 20,
+              maxWidth: 300,
+              fontFamily: fonts.body,
+            }}
+          >
+            {t('onboarding.notificationsSaveFailed', "We couldn't save that. Please try again.")}
+          </Text>
+        ) : null}
       </View>
 
       <View
@@ -161,7 +221,9 @@ export default function NotificationsStep() {
         }}
       >
         <Pressable
+          accessibilityRole="button"
           onPress={onAllow}
+          disabled={working}
           style={{
             width: '100%',
             height: 54,
@@ -169,7 +231,7 @@ export default function NotificationsStep() {
             borderRadius: 14,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: busy || update.isPending ? 0.7 : 1,
+            opacity: working ? 0.7 : 1,
           }}
         >
           <Text
@@ -179,13 +241,14 @@ export default function NotificationsStep() {
               color: colors.onAccent,
             }}
           >
-            Enable notifications
+            {t('onboarding.notificationsEnable', 'Enable notifications')}
           </Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Maybe later"
+          accessibilityLabel={t('onboarding.notificationsSkip', 'Maybe later')}
           hitSlop={8}
+          disabled={working}
           onPress={() => {
             track('onboarding_notifications_dismissed');
             finish(false);
@@ -206,7 +269,7 @@ export default function NotificationsStep() {
               color: 'rgba(245,245,240,0.6)',
             }}
           >
-            Maybe later
+            {t('onboarding.notificationsSkip', 'Maybe later')}
           </Text>
         </Pressable>
       </View>

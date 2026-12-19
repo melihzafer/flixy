@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 export const DEFAULT_EXTERNAL_REQUEST_TIMEOUT_MS = 15_000;
 
 export async function fetchWithTimeout(

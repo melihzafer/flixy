@@ -1,6 +1,16 @@
 import { useRouter } from 'expo-router';
-import { Check, ChevronLeft } from 'lucide-react-native';
-import { useCallback, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Bookmark,
+  Check,
+  ChevronLeft,
+  Star,
+  Trash2,
+} from 'lucide-react-native';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,14 +19,19 @@ import type { SwipeDirection, Title } from '@flixy/shared';
 
 import { Screen } from '../../src/components/Screen';
 import { Text } from '../../src/components/Text';
+import { UndoSnackbar, useSnackbarQueue } from '../../src/components/UndoSnackbar';
 import { SwipeCard } from '../../src/features/swipe/SwipeCard';
+import { TitleOpinion } from '../../src/features/taste/TitleOpinion';
 import {
   useMarkWatched,
   useRemoveFromWatchlist,
+  useRestoreToWatchlist,
   useSetPriority,
   useWatchlist,
 } from '../../src/features/watchlist/hooks';
 import { colors, fonts } from '../../src/theme/tokens';
+
+const MAX_CARD_WIDTH = 540;
 
 export default function WatchlistTriageScreen() {
   const { t } = useTranslation();
@@ -24,13 +39,21 @@ export default function WatchlistTriageScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
-  const cardWidth = width - 36;
+  // Tabletlerde / web masaustunde kart asiri genislemesin (planner ile ayni tavan).
+  const cardWidth = Math.min(width - 36, MAX_CARD_WIDTH);
   const isCompactWidth = width < 380;
-  const cardHeight = Math.min(height * (isCompactWidth ? 0.54 : 0.58), 540);
+  // Header + ilerleme + legend + aksiyon butonlari icin yer birak; kisa ekranlarda kart kuculur.
+  const reservedHeight = insets.top + insets.bottom + 300;
+  const cardHeight = Math.max(
+    220,
+    Math.min(height * (isCompactWidth ? 0.54 : 0.58), MAX_CARD_WIDTH, height - reservedHeight),
+  );
 
   const { entries, isLoading, isError, refetch } = useWatchlist('all');
   const markWatched = useMarkWatched();
+  const [watchedId, setWatchedId] = useState<string | null>(null);
   const removeFromWatchlist = useRemoveFromWatchlist();
+  const restoreToWatchlist = useRestoreToWatchlist();
   const setPriority = useSetPriority();
 
   // Active backlog consists of watchlist items that are NOT watched yet
@@ -49,36 +72,83 @@ export default function WatchlistTriageScreen() {
 
   const visible = useMemo(() => remaining.slice(0, 3), [remaining]);
 
+  // Ilerleme: siralanan / toplam (geri alinan kart tekrar kuyruga girer).
+  const totalCount = triageCandidates.length;
+  const doneCount = Math.max(0, totalCount - remaining.length);
+  const progress = totalCount > 0 ? doneCount / totalCount : 0;
+  // Hizli cift dokunus / swipe + buton cakismasini engelle.
+  const busyRef = useRef(false);
+
+  // Bir yazma basarisiz olursa karti yeniden mount etmek icin (kart disari kaymis olur).
+  const [resetNonce, setResetNonce] = useState(0);
+  // Undo yalnizca basarili silme sonrasi gosterilir; paylasilan snackbar kuyrugu kullanilir.
+  const snackbar = useSnackbarQueue({ undoMs: 5000 });
+  const pushSnackbar = snackbar.push;
+
+  const handleUndo = useCallback(
+    async (pending: { id: string; titleId: string }) => {
+      try {
+        await restoreToWatchlist.mutateAsync(pending);
+        // Karti tekrar triage kuyruguna al.
+        setSwipedIds((prev) => prev.filter((x) => x !== pending.titleId));
+      } catch (_e) {
+        pushSnackbar({
+          kind: 'notice',
+          message: t('watchlist.triage.undoFailed', "Couldn't restore that title."),
+        });
+      }
+    },
+    [restoreToWatchlist, pushSnackbar, t],
+  );
+
   const handleCommit = useCallback(
     async (dir: SwipeDirection) => {
       const activeEntry = remaining[0];
-      if (!activeEntry) return;
+      if (!activeEntry || busyRef.current) return;
+      busyRef.current = true;
 
       const titleId = activeEntry.title.id;
       const id = activeEntry.item.id;
 
       // Swipe Direction mapping:
       // - Right: High Priority (top)
-      // - Left: Normal/Keep (normal)
+      // - Left: Keep (no-op: oncelik degismez, kart sadece siradan cikar)
       // - Down: Marked Watched
       // - Up: Remove
       try {
         if (dir === 'right') {
           await setPriority.mutateAsync({ id, titleId, priority: 'top' });
-        } else if (dir === 'left') {
-          await setPriority.mutateAsync({ id, titleId, priority: 'normal' });
         } else if (dir === 'down') {
           await markWatched.mutateAsync({ id, titleId });
         } else if (dir === 'up') {
           await removeFromWatchlist.mutateAsync({ id, titleId });
         }
       } catch (_e) {
-        // error logged by hooks
+        // Yazma basarisiz: karti gizleme, geri getir ve kullaniciya bildir.
+        setResetNonce((n) => n + 1);
+        pushSnackbar({
+          kind: 'notice',
+          message: t('watchlist.triage.actionFailed', "Couldn't save that. Please try again."),
+        });
+        busyRef.current = false;
+        return;
       }
 
+      busyRef.current = false;
       setSwipedIds((prev) => [...prev, titleId]);
+      setWatchedId(dir === 'down' ? titleId : null);
+      if (dir === 'up') {
+        pushSnackbar({
+          kind: 'undo',
+          message: t('watchlist.triage.removedToast', 'Removed from watchlist'),
+          action: {
+            label: t('watchlist.triage.undo', 'Undo'),
+            run: () => void handleUndo({ id, titleId }),
+          },
+        });
+      }
     },
-    [remaining, setPriority, markWatched, removeFromWatchlist],
+    [remaining, setPriority, markWatched, removeFromWatchlist, pushSnackbar, handleUndo, t],
   );
 
   const goBack = () => {
@@ -152,6 +222,7 @@ export default function WatchlistTriageScreen() {
     );
   }
 
+  const watchedEntry = entries.find((entry) => entry.item.titleId === watchedId);
   return (
     <Screen scroll={false}>
       {/* Header */}
@@ -167,7 +238,7 @@ export default function WatchlistTriageScreen() {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t('common.back', 'Back')}
           hitSlop={12}
           onPress={goBack}
           style={({ pressed }) => ({
@@ -181,12 +252,12 @@ export default function WatchlistTriageScreen() {
         >
           <ChevronLeft size={22} color={colors.text} strokeWidth={2.4} />
           <Text style={{ fontFamily: fonts.bodySemi, color: colors.textMuted, fontSize: 13 }}>
-            Back
+            {t('common.back', 'Back')}
           </Text>
         </Pressable>
 
         <Text style={{ fontFamily: fonts.display, fontSize: 18, color: colors.text }}>
-          Triage Backlog
+          {t('watchlist.triage.title', 'Triage Backlog')}
         </Text>
 
         <View
@@ -200,46 +271,75 @@ export default function WatchlistTriageScreen() {
           <Text
             style={{ fontSize: 11, color: 'rgba(245,245,240,0.4)', fontFamily: fonts.bodySemi }}
           >
-            {remaining.length} left
+            {t('watchlist.triage.left', '{{count}} left', { count: remaining.length })}
           </Text>
         </View>
       </View>
 
-      {/* Guide Triage Legend banner */}
+      {/* Ilerleme cubugu */}
+      {totalCount > 0 && (
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel={t('watchlist.triage.progress', '{{done}} of {{total}} sorted', {
+            done: doneCount,
+            total: totalCount,
+          })}
+          accessibilityValue={{ min: 0, max: totalCount, now: doneCount }}
+          style={{
+            marginHorizontal: 20,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: 'rgba(255,255,255,0.08)',
+            overflow: 'hidden',
+          }}
+        >
+          <View
+            style={{
+              width: `${Math.round(progress * 100)}%`,
+              height: '100%',
+              backgroundColor: colors.accent,
+            }}
+          />
+        </View>
+      )}
+
+      {/* Swipe yonleri: ikon + etiket (en az 11px) */}
       {remaining.length > 0 && (
         <View
           style={{
             marginHorizontal: 18,
-            marginTop: 4,
-            padding: 10,
+            marginTop: 10,
+            padding: 8,
             borderRadius: 12,
             backgroundColor: 'rgba(255,255,255,0.02)',
             borderWidth: 1,
             borderColor: 'rgba(255,255,255,0.05)',
             flexDirection: 'row',
+            flexWrap: 'wrap',
             justifyContent: 'space-around',
+            gap: 6,
           }}
         >
-          <View style={{ alignItems: 'center' }}>
-            <Text style={{ fontSize: 9, fontFamily: fonts.bodyBold, color: colors.right }}>
-              👉 Priority
-            </Text>
-          </View>
-          <View style={{ alignItems: 'center' }}>
-            <Text style={{ fontSize: 9, fontFamily: fonts.bodyBold, color: colors.textMuted }}>
-              👈 Keep
-            </Text>
-          </View>
-          <View style={{ alignItems: 'center' }}>
-            <Text style={{ fontSize: 9, fontFamily: fonts.bodyBold, color: colors.down }}>
-              👇 Watched
-            </Text>
-          </View>
-          <View style={{ alignItems: 'center' }}>
-            <Text style={{ fontSize: 9, fontFamily: fonts.bodyBold, color: colors.left }}>
-              👆 Remove
-            </Text>
-          </View>
+          <LegendChip
+            icon={<ArrowRight size={13} color={colors.right} strokeWidth={2.4} />}
+            label={t('watchlist.triage.legend.priority', 'Priority')}
+            color={colors.right}
+          />
+          <LegendChip
+            icon={<ArrowLeft size={13} color={colors.textMuted} strokeWidth={2.4} />}
+            label={t('watchlist.triage.legend.keep', 'Keep')}
+            color={colors.textMuted}
+          />
+          <LegendChip
+            icon={<ArrowDown size={13} color={colors.down} strokeWidth={2.4} />}
+            label={t('watchlist.triage.legend.watched', 'Watched')}
+            color={colors.down}
+          />
+          <LegendChip
+            icon={<ArrowUp size={13} color={colors.left} strokeWidth={2.4} />}
+            label={t('watchlist.triage.legend.remove', 'Remove')}
+            color={colors.left}
+          />
         </View>
       )}
 
@@ -248,9 +348,11 @@ export default function WatchlistTriageScreen() {
         style={{
           flex: 1,
           position: 'relative',
-          marginHorizontal: 18,
+          width: '100%',
+          maxWidth: MAX_CARD_WIDTH + 36,
+          alignSelf: 'center',
           marginTop: 12,
-          marginBottom: 20,
+          marginBottom: remaining.length > 0 ? 8 : 20,
         }}
       >
         {visible.length > 0 ? (
@@ -266,11 +368,11 @@ export default function WatchlistTriageScreen() {
 
               return (
                 <View
-                  key={entry.title.id}
+                  key={`${entry.title.id}-${resetNonce}`}
                   style={{
                     position: 'absolute',
-                    left: 0,
-                    right: 0,
+                    left: 18,
+                    right: 18,
                     top: 0,
                     bottom: 0,
                     transform: [{ scale }, { translateY }],
@@ -290,10 +392,10 @@ export default function WatchlistTriageScreen() {
                     zIndex={10 - depth}
                     allowUp
                     overlayLabels={{
-                      right: 'Priority',
-                      left: 'Keep',
-                      down: 'Watched',
-                      up: 'Removed',
+                      right: t('watchlist.triage.overlay.priority', 'Priority'),
+                      left: t('watchlist.triage.overlay.keep', 'Keep'),
+                      down: t('watchlist.triage.overlay.watched', 'Watched'),
+                      up: t('watchlist.triage.overlay.removed', 'Removed'),
                     }}
                   />
                 </View>
@@ -324,7 +426,7 @@ export default function WatchlistTriageScreen() {
                   textAlign: 'center',
                 }}
               >
-                Backlog Clear!
+                {t('watchlist.triage.clearTitle', 'Backlog Clear!')}
               </Text>
               <Text
                 style={{
@@ -335,7 +437,10 @@ export default function WatchlistTriageScreen() {
                   lineHeight: 18,
                 }}
               >
-                All saved items have been triaged. Your watchlist is clean and action-ready.
+                {t(
+                  'watchlist.triage.clearBody',
+                  'All saved items have been triaged. Your watchlist is clean and action-ready.',
+                )}
               </Text>
             </View>
 
@@ -354,12 +459,106 @@ export default function WatchlistTriageScreen() {
               })}
             >
               <Text style={{ fontFamily: fonts.bodyBold, color: colors.onAccent, fontSize: 14 }}>
-                Back to Watchlist
+                {t('watchlist.triage.backToWatchlist', 'Back to Watchlist')}
               </Text>
             </Pressable>
           </View>
         )}
       </View>
+
+      {watchedEntry?.title ? (
+        <TitleOpinion
+          key={watchedEntry.item.titleId}
+          titleId={watchedEntry.item.titleId}
+          title={watchedEntry.title.title}
+          reaction={watchedEntry.item.reaction}
+          rating={watchedEntry.item.rating}
+          crowdRating={watchedEntry.title.imdbRating}
+        />
+      ) : null}
+
+      {/* Gesture olmayan alternatif: ayni 4 aksiyon buton olarak */}
+      {remaining.length > 0 && (
+        <View
+          style={{
+            flexDirection: 'row',
+            gap: 8,
+            width: '100%',
+            maxWidth: MAX_CARD_WIDTH + 36,
+            alignSelf: 'center',
+            paddingHorizontal: 18,
+            paddingBottom: 12,
+          }}
+        >
+          <ActionButton
+            label={t('watchlist.triage.legend.priority', 'Priority')}
+            icon={<Star size={18} color={colors.right} strokeWidth={2.2} />}
+            color={colors.right}
+            onPress={() => handleCommit('right')}
+          />
+          <ActionButton
+            label={t('watchlist.triage.legend.keep', 'Keep')}
+            icon={<Bookmark size={18} color={colors.textMuted} strokeWidth={2.2} />}
+            color={colors.textMuted}
+            onPress={() => handleCommit('left')}
+          />
+          <ActionButton
+            label={t('watchlist.triage.legend.watched', 'Watched')}
+            icon={<Check size={18} color={colors.down} strokeWidth={2.4} />}
+            color={colors.down}
+            onPress={() => handleCommit('down')}
+          />
+          <ActionButton
+            label={t('watchlist.triage.legend.remove', 'Remove')}
+            icon={<Trash2 size={18} color={colors.left} strokeWidth={2.2} />}
+            color={colors.left}
+            onPress={() => handleCommit('up')}
+          />
+        </View>
+      )}
+
+      <UndoSnackbar items={snackbar.items} onDismiss={snackbar.dismiss} bottomOffset={8} />
     </Screen>
+  );
+}
+
+function LegendChip({ icon, label, color }: { icon: ReactNode; label: string; color: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      {icon}
+      <Text style={{ fontSize: 11, fontFamily: fonts.bodyBold, color }}>{label}</Text>
+    </View>
+  );
+}
+
+function ActionButton({
+  label,
+  icon,
+  color,
+  onPress,
+}: { label: string; icon: ReactNode; color: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flex: 1,
+        minHeight: 56,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.surface2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 3,
+        opacity: pressed ? 0.75 : 1,
+      })}
+    >
+      {icon}
+      <Text style={{ fontSize: 11, fontFamily: fonts.bodySemi, color }} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }

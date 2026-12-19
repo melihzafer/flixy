@@ -15,6 +15,12 @@ export const RuleFactorSchema = z.object({
   contribution: z.number(),
 });
 
+export const DeckCardReasonSchema = z.object({
+  kind: z.enum(['because_loved', 'cooccurrence', 'top_pick', 'exploration']),
+  seedTitle: z.string().min(1).max(120).optional(),
+});
+export type DeckCardReason = z.infer<typeof DeckCardReasonSchema>;
+
 export const RuleTraceSchema = z.object({
   personalization: z.number(),
   popularity: z.number(),
@@ -24,6 +30,7 @@ export const RuleTraceSchema = z.object({
   exploration: z.boolean().default(false),
   /** Which feed-mix slice placed this card in the deck (default keeps old persisted traces parseable). */
   source: DeckCardSourceSchema.default('personalized'),
+  reason: DeckCardReasonSchema.optional(),
   positiveFactors: z.array(RuleFactorSchema).default([]),
   negativeFactors: z.array(RuleFactorSchema).default([]),
   finalScore: z.number(),

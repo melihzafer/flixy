@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 import { fetchWithTimeout } from './http.ts';
 import type { CandidateRef, CandidateSource, ContentType } from './types.ts';
 
@@ -76,9 +77,9 @@ export class TmdbClient {
   async listCandidates(input: {
     kind: ContentType;
     region: string;
-    language?: string;
+    language?: string | undefined;
     limit: number;
-    sources?: CandidateSource[];
+    sources?: CandidateSource[] | undefined;
   }): Promise<CandidateRef[]> {
     const allEndpoints = candidateEndpoints(input.kind);
     const sourceFilter = input.sources;
@@ -118,10 +119,10 @@ export class TmdbClient {
 
   async getExportCandidates(input: {
     kind: ContentType;
-    snapshotDate?: string;
-    maxCandidates?: number;
-    includeAdult?: boolean;
-    region?: string;
+    snapshotDate?: string | undefined;
+    maxCandidates?: number | undefined;
+    includeAdult?: boolean | undefined;
+    region?: string | undefined;
   }): Promise<{ snapshotDate: string; candidates: CandidateRef[] }> {
     const { snapshotDate, text } = await this.getExportText(input.kind, input.snapshotDate);
     const includeAdult = input.includeAdult ?? true;
@@ -156,10 +157,10 @@ export class TmdbClient {
 
   async listExportCandidates(input: {
     kind: ContentType;
-    snapshotDate?: string;
-    maxCandidates?: number;
-    includeAdult?: boolean;
-    region?: string;
+    snapshotDate?: string | undefined;
+    maxCandidates?: number | undefined;
+    includeAdult?: boolean | undefined;
+    region?: string | undefined;
   }): Promise<CandidateRef[]> {
     return (await this.getExportCandidates(input)).candidates;
   }
@@ -199,7 +200,7 @@ export class TmdbClient {
   getTitleDetail(input: {
     kind: ContentType;
     tmdbId: number;
-    language?: string;
+    language?: string | undefined;
   }): Promise<unknown> {
     const append =
       input.kind === 'movie'

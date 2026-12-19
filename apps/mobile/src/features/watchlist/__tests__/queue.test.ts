@@ -15,7 +15,12 @@ jest.mock('expo-crypto', () => ({
 }));
 
 jest.mock('../../../lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  logger: {
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+  },
 }));
 
 jest.mock('../../../lib/supabase', () => ({
@@ -64,7 +69,9 @@ describe('watchlist outbox', () => {
 
     await useWatchlistQueue.getState().flush();
 
-    expect(upsert).toHaveBeenCalledWith(item, { onConflict: 'user_id,title_id' });
+    expect(upsert).toHaveBeenCalledWith(item, {
+      onConflict: 'user_id,title_id',
+    });
     expect(useWatchlistQueue.getState().pending).toEqual([]);
     expect(storage.get(WATCHLIST_QUEUE_STORAGE_KEY)).toBe('[]');
   });
@@ -80,5 +87,89 @@ describe('watchlist outbox', () => {
 
     expect(useWatchlistQueue.getState().pending).toEqual([operation]);
     expect(JSON.parse(storage.get(WATCHLIST_QUEUE_STORAGE_KEY) ?? 'null')).toEqual([operation]);
+  });
+});
+
+describe('watchlist outbox concurrency and poison ops', () => {
+  const otherItem = {
+    ...item,
+    title_id: '00000000-0000-4000-b000-000000099999',
+  };
+
+  it('does not lose operations when enqueues run concurrently', async () => {
+    const q = useWatchlistQueue.getState();
+    await Promise.all([
+      q.enqueue({ type: 'upsert', item }),
+      q.enqueue({ type: 'upsert', item: otherItem }),
+      q.enqueue({
+        type: 'updateByTitle',
+        userId: item.user_id,
+        titleId: item.title_id,
+        updates: { removed_at: 'x' },
+      }),
+    ]);
+
+    const pending = useWatchlistQueue.getState().pending;
+    expect(pending).toHaveLength(3);
+    expect(pending.map((op) => op.type)).toEqual(['upsert', 'upsert', 'updateByTitle']);
+    expect(JSON.parse(storage.get(WATCHLIST_QUEUE_STORAGE_KEY) ?? '[]')).toHaveLength(3);
+  });
+
+  it('drops a permanently failing head op and continues with later ops', async () => {
+    const upsertOk = jest.fn(async () => ({
+      data: { id: 'r', ...otherItem },
+      error: null,
+    }));
+    const upsert = jest
+      .fn()
+      .mockImplementationOnce(() => ({
+        select: () => ({
+          single: async () => ({
+            data: null,
+            error: { message: 'fk', code: '23503' },
+          }),
+        }),
+      }))
+      .mockImplementation(() => ({ select: () => ({ single: upsertOk }) }));
+    from.mockReturnValue({ upsert });
+
+    const q = useWatchlistQueue.getState();
+    await q.enqueue({ type: 'upsert', item });
+    await q.enqueue({ type: 'upsert', item: otherItem });
+    await q.flush();
+
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(useWatchlistQueue.getState().pending).toEqual([]);
+    expect(storage.get('flixy.watchlist_queue.dead.v1')).toContain('23503');
+  });
+
+  it('keeps a transiently failing head op and preserves FIFO order', async () => {
+    const upsert = jest.fn(() => ({
+      select: () => ({
+        single: async () => ({ data: null, error: { message: 'offline' } }),
+      }),
+    }));
+    from.mockReturnValue({ upsert });
+
+    const q = useWatchlistQueue.getState();
+    await q.enqueue({ type: 'upsert', item });
+    await q.enqueue({
+      type: 'updateByTitle',
+      userId: item.user_id,
+      titleId: item.title_id,
+      updates: { removed_at: 'x' },
+    });
+    await q.flush();
+
+    const pending = useWatchlistQueue.getState().pending;
+    expect(pending.map((op) => op.type)).toEqual(['upsert', 'updateByTitle']);
+    expect(useWatchlistQueue.getState().inFlight).toBe(false);
+  });
+
+  it('purge empties memory and storage', async () => {
+    await useWatchlistQueue.getState().enqueue({ type: 'upsert', item });
+    await useWatchlistQueue.getState().purge();
+    expect(useWatchlistQueue.getState().pending).toEqual([]);
+    expect(storage.get(WATCHLIST_QUEUE_STORAGE_KEY)).toBe('[]');
   });
 });

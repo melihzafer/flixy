@@ -113,6 +113,13 @@ test.describe('Flixy visual and UX audit', () => {
           body: JSON.stringify({ results: [] }),
         }),
       );
+      await context.route('**/*.supabase.co/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: route.request().method() === 'GET' ? '[]' : '{}',
+        }),
+      );
       const page = await context.newPage();
       const unexpectedPageErrors: string[] = [];
       const consoleErrors: string[] = [];
@@ -162,6 +169,13 @@ test.describe('Flixy visual and UX audit', () => {
         body: JSON.stringify({ results: [] }),
       }),
     );
+    await page.route('**/*.supabase.co/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: route.request().method() === 'GET' ? '[]' : '{}',
+      }),
+    );
     await page.goto('/welcome');
     await settle(page, '/welcome');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -200,6 +214,6 @@ test.describe('Flixy visual and UX audit', () => {
 
     await page.goto('/title/1');
     await settle(page, '/title/1');
-    await expect(page.getByText('Something went wrong')).toBeVisible();
+    await expect(page.getByText('Not found')).toBeVisible();
   });
 });

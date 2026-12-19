@@ -1,3 +1,4 @@
+import type { TasteEventType } from '../schemas/tasteEvent';
 import {
   COLD_START_GENRE_PRIOR,
   TASTE_DECAY_DAYS,
@@ -11,7 +12,7 @@ const daysAgo = (days: number) =>
   new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
 
 describe('buildTasteSignal', () => {
-  it('weights directions: Top Pick 5x, Save 2x, Seen 3x, Pass negative', () => {
+  it('weights directions: Top Pick 5x, Save 2x, Seen 0.5x, Pass negative', () => {
     const taste = buildTasteSignal(
       [
         { direction: 'up', genres: ['action'], occurredAt: daysAgo(0) },
@@ -24,19 +25,18 @@ describe('buildTasteSignal', () => {
 
     expect(taste.positiveGenres.action).toBeCloseTo(5);
     expect(taste.positiveGenres.comedy).toBeCloseTo(2);
-    expect(taste.positiveGenres.drama).toBeCloseTo(3);
+    expect(taste.positiveGenres.drama).toBeCloseTo(0.5);
     expect(taste.negativeGenres.horror).toBeCloseTo(1);
     expect(taste.totalSwipes).toBe(4);
   });
 
-  it('treats Seen (down) as a strong positive, never a dislike', () => {
+  it('treats Seen (down) with no opinion as a weak positive, never a dislike', () => {
     const taste = buildTasteSignal(
       [{ direction: 'down', genres: ['drama'], occurredAt: daysAgo(0) }],
       { now: NOW },
     );
     expect(taste.negativeGenres.drama).toBeUndefined();
-    expect(taste.positiveGenres.drama).toBeGreaterThan(0);
-    expect(taste.positiveGenres.drama).toBeCloseTo(3);
+    expect(taste.positiveGenres.drama).toBeCloseTo(0.5);
   });
 
   it('decays old swipes: a TASTE_DECAY_DAYS-old swipe weighs 1/e of a fresh one', () => {
@@ -172,7 +172,7 @@ describe('buildTasteSignal', () => {
 });
 
 describe('buildWatchlistTasteSignal', () => {
-  it('uses the strongest watchlist state without double-counting: top 5x, watched 3x, saved 2x', () => {
+  it('uses the strongest watchlist state without double-counting: top 5x, saved 2x, unrated watched 0.5x', () => {
     const taste = buildWatchlistTasteSignal(
       [
         { genres: ['action'], language: 'en', kind: 'movie', priority: 'top', watchedAt: null },
@@ -197,11 +197,29 @@ describe('buildWatchlistTasteSignal', () => {
     );
 
     expect(taste.positiveGenres.action).toBeCloseTo(5);
-    expect(taste.positiveGenres.drama).toBeCloseTo(3);
+    expect(taste.positiveGenres.drama).toBeCloseTo(0.5);
     expect(taste.positiveGenres.comedy).toBeCloseTo(2);
     expect(taste.positiveGenres.thriller).toBeCloseTo(5);
     expect(taste.positiveLanguages.en).toBeCloseTo(12);
     expect(taste.positiveKinds.movie).toBeCloseTo(12);
+  });
+
+  it('lets a rating or reaction override the state weight, including negatively', () => {
+    const base = { language: 'en', kind: 'movie' as const, priority: 'normal' as const };
+    const taste = buildWatchlistTasteSignal(
+      [
+        { ...base, genres: ['horror'], watchedAt: daysAgo(0), reaction: 'disliked' },
+        { ...base, genres: ['drama'], watchedAt: daysAgo(0), rating: 10 },
+        { ...base, genres: ['comedy'], watchedAt: daysAgo(0), reaction: 'loved' },
+      ],
+      [],
+      { now: NOW },
+    );
+
+    expect(taste.negativeGenres.horror).toBeCloseTo(3);
+    expect(taste.positiveGenres.horror).toBeUndefined();
+    expect(taste.positiveGenres.drama).toBeCloseTo(4.95);
+    expect(taste.positiveGenres.comedy).toBeCloseTo(5);
   });
 
   it('turns three passes for a language into a durable negative signal', () => {
@@ -340,5 +358,72 @@ describe('withColdStartPrior', () => {
     };
     expect(withColdStartPrior(base, [])).toBe(base);
     expect(withColdStartPrior(base, null)).toBe(base);
+  });
+});
+
+describe('implicit signals', () => {
+  const event = (eventType: TasteEventType, itemId: string, genre: string) => ({
+    eventId: `${eventType}-${itemId}`,
+    itemId,
+    itemType: 'movie' as const,
+    genres: [genre],
+    occurredAt: daysAgo(0),
+    eventType,
+  });
+  const pass = { direction: 'left', itemId: 'p', genres: ['horror'], occurredAt: daysAgo(0) };
+
+  it('makes an instant pass stronger and a considered pass weaker', () => {
+    const weigh = (tasteEvents: ReturnType<typeof event>[]) =>
+      buildTasteSignal([pass], { now: NOW, tasteEvents }).negativeGenres.horror;
+
+    expect(weigh([])).toBeCloseTo(1);
+    expect(weigh([event('quick_pass', 'p', 'horror')])).toBeCloseTo(1.5);
+    expect(weigh([event('considered_pass', 'p', 'horror')])).toBeCloseTo(0.5);
+  });
+
+  it('treats Not interested as the strongest pass, whatever the dwell said', () => {
+    const taste = buildTasteSignal([pass], {
+      now: NOW,
+      tasteEvents: [
+        event('not_interested', 'p', 'horror'),
+        event('considered_pass', 'p', 'horror'),
+      ],
+    });
+    expect(taste.negativeGenres.horror).toBeCloseTo(4);
+  });
+
+  it('ignores a dwell modifier once its pass is undone', () => {
+    const taste = buildTasteSignal([{ ...pass, isUndone: true }], {
+      now: NOW,
+      tasteEvents: [event('quick_pass', 'p', 'horror')],
+    });
+    expect(taste.negativeGenres.horror).toBeUndefined();
+  });
+
+  it('adds share and considered-save bonuses on top of a saved title', () => {
+    const taste = buildWatchlistTasteSignal(
+      [
+        {
+          itemId: 's',
+          genres: ['drama'],
+          language: 'en',
+          kind: 'movie',
+          priority: 'normal',
+          watchedAt: null,
+        },
+      ],
+      [],
+      {
+        now: NOW,
+        tasteEvents: [
+          event('share_title', 's', 'drama'),
+          event('considered_save', 's', 'drama'),
+          // Saved then removed: the dwell bonus must not outlive the save.
+          event('considered_save', 'gone', 'comedy'),
+        ],
+      },
+    );
+    expect(taste.positiveGenres.drama).toBeCloseTo(2 + 4 + 0.5);
+    expect(taste.positiveGenres.comedy).toBeUndefined();
   });
 });

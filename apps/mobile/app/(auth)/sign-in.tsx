@@ -1,11 +1,17 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
-import { Controller, useForm } from 'react-hook-form';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  type TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { type SignInInput, SignInInputSchema } from '@flixy/shared';
+import { SignInInputSchema } from '@flixy/shared';
 
 import { Button } from '../../src/components/Button';
 import { Input } from '../../src/components/Input';
@@ -14,27 +20,38 @@ import { SocialButton } from '../../src/components/SocialButton';
 import { Text } from '../../src/components/Text';
 import { useOAuthSignIn, useSignIn } from '../../src/features/auth/hooks';
 import { useAuthRedirect } from '../../src/features/auth/useAuthRedirect';
+import { useZodForm } from '../../src/features/auth/useZodForm';
 import { colors, fonts } from '../../src/theme/tokens';
+
+/** Ag hatasi mi, kimlik bilgisi hatasi mi ayirt eder (AUTH-25). */
+function signInErrorKey(error: unknown): 'network' | 'generic' | 'invalidCredentials' {
+  const e = error as { name?: string; message?: string; status?: number } | null;
+  const message = e?.message ?? '';
+  if (
+    e?.name === 'AuthRetryableFetchError' ||
+    e?.status === 0 ||
+    /network|fetch|timeout|timed out|offline/i.test(message)
+  ) {
+    return 'network';
+  }
+  if (typeof e?.status === 'number' && (e.status >= 500 || e.status === 429)) return 'generic';
+  return 'invalidCredentials';
+}
 
 export default function SignIn() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const signIn = useSignIn();
   const oauth = useOAuthSignIn();
-  const {
-    control,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<SignInInput>({
-    resolver: zodResolver(SignInInputSchema),
-    defaultValues: { email: '', password: '' },
-  });
+  const passwordRef = useRef<TextInput>(null);
+  const form = useZodForm(SignInInputSchema, { email: '', password: '' });
+  const { errors } = form;
 
   useAuthRedirect();
 
-  const onSubmit = (values: SignInInput) => {
+  const onSubmit = form.submit((values) => {
     signIn.mutate(values, { onSuccess: () => router.replace('/') });
-  };
+  });
 
   return (
     <Screen scroll={false}>
@@ -122,42 +139,36 @@ export default function SignIn() {
 
             <View style={{ height: 8 }} />
 
-            <Controller
-              control={control}
-              name="email"
-              render={({ field: { onChange, value, onBlur } }) => (
-                <Input
-                  label={t('auth.email')}
-                  placeholder={t('auth.emailPlaceholder')}
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  keyboardType="email-address"
-                  textContentType="username"
-                  error={errors.email?.message ?? null}
-                />
-              )}
+            <Input
+              label={t('auth.email')}
+              placeholder={t('auth.emailPlaceholder')}
+              value={form.values.email}
+              onChangeText={(v) => form.setValue('email', v)}
+              onBlur={() => form.touch('email')}
+              autoCapitalize="none"
+              autoComplete="email"
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => passwordRef.current?.focus()}
+              error={errors.email ?? null}
             />
-            <Controller
-              control={control}
-              name="password"
-              render={({ field: { onChange, value, onBlur } }) => (
-                <Input
-                  label={t('auth.password')}
-                  placeholder={t('auth.passwordPlaceholder')}
-                  value={value}
-                  onChangeText={onChange}
-                  onBlur={onBlur}
-                  secureTextEntry
-                  autoComplete="current-password"
-                  textContentType="password"
-                  showPasswordLabel={t('auth.showPassword')}
-                  hidePasswordLabel={t('auth.hidePassword')}
-                  error={errors.password?.message ?? null}
-                />
-              )}
+            <Input
+              ref={passwordRef}
+              label={t('auth.password')}
+              placeholder={t('auth.passwordPlaceholder')}
+              value={form.values.password}
+              onChangeText={(v) => form.setValue('password', v)}
+              onBlur={() => form.touch('password')}
+              secureTextEntry
+              autoComplete="current-password"
+              textContentType="password"
+              returnKeyType="done"
+              onSubmitEditing={onSubmit}
+              showPasswordLabel={t('auth.showPassword')}
+              hidePasswordLabel={t('auth.hidePassword')}
+              error={errors.password ?? null}
             />
 
             <Pressable
@@ -191,7 +202,7 @@ export default function SignIn() {
                   textAlign: 'center',
                 }}
               >
-                {t('auth.errors.invalidCredentials')}
+                {t(`auth.errors.${signInErrorKey(signIn.error)}`)}
               </Text>
             ) : null}
           </View>
@@ -205,16 +216,12 @@ export default function SignIn() {
             gap: 8,
           }}
         >
-          <Button
-            label={t('auth.signIn')}
-            loading={signIn.isPending}
-            onPress={handleSubmit(onSubmit)}
-          />
+          <Button label={t('auth.signIn')} loading={signIn.isPending} onPress={onSubmit} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('auth.signUpFree')}
             hitSlop={8}
-            onPress={() => router.replace('/(auth)/sign-up')}
+            onPress={() => router.push('/(auth)/sign-up')}
             style={({ pressed }) => ({
               alignItems: 'center',
               justifyContent: 'center',

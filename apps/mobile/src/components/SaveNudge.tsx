@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { events } from '../features/telemetry/events';
@@ -14,6 +15,7 @@ export function SaveNudge({
   watchlistCount: number;
   onDismiss: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <View
       style={[
@@ -56,7 +58,7 @@ export function SaveNudge({
             marginBottom: 4,
           }}
         >
-          Keep your watchlist?
+          {t('saveNudge.title', 'Keep your watchlist?')}
         </Text>
         <Text
           style={{
@@ -67,7 +69,10 @@ export function SaveNudge({
             fontFamily: fonts.body,
           }}
         >
-          Create a free account so the titles you save stay with you on your next device.
+          {t(
+            'saveNudge.body',
+            'Create a free account so the titles you save stay with you on your next device.',
+          )}
         </Text>
 
         <View
@@ -100,8 +105,11 @@ export function SaveNudge({
               lineHeight: 18,
             }}
           >
-            swipes shaped tonight's taste profile{'\n'}
-            <Text style={{ color: colors.accent }}>Save the list you started</Text>
+            {t('saveNudge.tasteProfile', "swipes shaped tonight's taste profile")}
+            {'\n'}
+            <Text style={{ color: colors.accent }}>
+              {t('saveNudge.saveList', 'Save the list you started')}
+            </Text>
           </Text>
         </View>
 
@@ -128,7 +136,7 @@ export function SaveNudge({
               color: colors.text,
             }}
           >
-            Create free account
+            {t('saveNudge.createAccount', 'Create free account')}
           </Text>
         </Pressable>
         <Pressable
@@ -142,7 +150,7 @@ export function SaveNudge({
               color: 'rgba(245,245,240,0.42)',
             }}
           >
-            Not now
+            {t('saveNudge.notNow', 'Not now')}
           </Text>
         </Pressable>
       </View>

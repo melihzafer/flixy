@@ -356,6 +356,8 @@ function build() {
         !asset.endsWith('.map') &&
         !asset.endsWith('.html') &&
         !asset.endsWith('vercel.json') &&
+        // icon-1024 is only an og:image for crawlers; no need to precache 235 KB.
+        asset !== '/icon-1024.png' &&
         asset !== '/index.html'
       );
     });

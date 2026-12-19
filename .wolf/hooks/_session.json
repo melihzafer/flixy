@@ -1,11 +1,182 @@
 {
-  "session_id": "session-2026-07-14-0920",
-  "started": "2026-07-14T09:20:50.332Z",
-  "files_read": {},
-  "files_written": [],
-  "edit_counts": {},
+  "session_id": "session-2026-11-25-1850",
+  "started": "2026-11-25T16:50:49.405Z",
+  "files_read": {
+    "D:/Dev/Temp/flixy-verify/5-watched.png": {
+      "count": 1,
+      "tokens": 0,
+      "first_read": "2026-11-25T16:56:41.622Z"
+    },
+    "D:/Dev/Temp/flixy-verify/4-sheet.png": {
+      "count": 1,
+      "tokens": 0,
+      "first_read": "2026-11-25T16:56:41.635Z"
+    },
+    "D:/Dev/Temp/flixy-verify/3-bar.png": {
+      "count": 1,
+      "tokens": 0,
+      "first_read": "2026-11-25T16:56:43.135Z"
+    },
+    "D:/Projects/Flixy/apps/mobile/src/features/entitlements/hooks.ts": {
+      "count": 1,
+      "tokens": 0,
+      "first_read": "2026-11-25T16:58:25.564Z"
+    },
+    "D:/Dev/Temp/flixy-verify/7-bar.png": {
+      "count": 1,
+      "tokens": 0,
+      "first_read": "2026-11-25T17:08:59.602Z"
+    },
+    "D:/Dev/Temp/flixy-verify/8-input.png": {
+      "count": 1,
+      "tokens": 0,
+      "first_read": "2026-11-25T17:08:59.862Z"
+    },
+    "D:/Dev/Temp/flixy-verify/10-deck.png": {
+      "count": 1,
+      "tokens": 0,
+      "first_read": "2026-11-25T17:47:04.290Z"
+    }
+  },
+  "files_written": [
+    {
+      "file": "D:/Dev/Temp/flixy-verify/server.js",
+      "action": "create",
+      "tokens": 403,
+      "at": "2026-11-25T16:51:58.686Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/lib.js",
+      "action": "create",
+      "tokens": 416,
+      "at": "2026-11-25T16:52:02.475Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/step1.js",
+      "action": "create",
+      "tokens": 357,
+      "at": "2026-11-25T16:52:06.067Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/step2.js",
+      "action": "create",
+      "tokens": 515,
+      "at": "2026-11-25T16:52:27.664Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/step3.js",
+      "action": "create",
+      "tokens": 1326,
+      "at": "2026-11-25T16:55:45.143Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/step4.js",
+      "action": "create",
+      "tokens": 435,
+      "at": "2026-11-25T16:56:22.475Z"
+    },
+    {
+      "file": "D:/Projects/Flixy/apps/mobile/src/features/entitlements/hooks.ts",
+      "action": "edit",
+      "tokens": 220,
+      "at": "2026-11-25T16:58:30.776Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/step5.js",
+      "action": "create",
+      "tokens": 834,
+      "at": "2026-11-25T17:08:18.420Z"
+    },
+    {
+      "file": "D:/Projects/Flixy/supabase/migrations/0043_catalogue_pipeline_live.sql",
+      "action": "create",
+      "tokens": 568,
+      "at": "2026-11-25T17:16:54.084Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/secrets.js",
+      "action": "create",
+      "tokens": 635,
+      "at": "2026-11-25T17:17:00.517Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/invoke.js",
+      "action": "create",
+      "tokens": 176,
+      "at": "2026-11-25T17:17:02.148Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/catalog.py",
+      "action": "create",
+      "tokens": 1525,
+      "at": "2026-11-25T17:20:25.665Z"
+    },
+    {
+      "file": "D:/Projects/Flixy/supabase/migrations/0044_music_genre_and_embed_batch.sql",
+      "action": "create",
+      "tokens": 156,
+      "at": "2026-11-25T17:20:27.520Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/seed.js",
+      "action": "create",
+      "tokens": 530,
+      "at": "2026-11-25T17:26:02.392Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/step6.js",
+      "action": "create",
+      "tokens": 429,
+      "at": "2026-11-25T17:26:20.927Z"
+    },
+    {
+      "file": "D:/Projects/Flixy/apps/mobile/src/features/deck/__tests__/sessionAffinity.test.ts",
+      "action": "create",
+      "tokens": 376,
+      "at": "2026-11-25T17:38:08.415Z"
+    },
+    {
+      "file": "D:/Projects/Flixy/apps/mobile/src/features/deck/sessionAffinity.ts",
+      "action": "create",
+      "tokens": 499,
+      "at": "2026-11-25T17:38:13.064Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/ni.py",
+      "action": "create",
+      "tokens": 2323,
+      "at": "2026-11-25T17:38:32.078Z"
+    },
+    {
+      "file": "D:/Dev/Temp/flixy-verify/step7.js",
+      "action": "create",
+      "tokens": 705,
+      "at": "2026-11-25T17:42:04.130Z"
+    }
+  ],
+  "edit_counts": {
+    "../../Dev/Temp/flixy-verify/server.js": 1,
+    "../../Dev/Temp/flixy-verify/lib.js": 1,
+    "../../Dev/Temp/flixy-verify/step1.js": 1,
+    "../../Dev/Temp/flixy-verify/step2.js": 1,
+    "../../Dev/Temp/flixy-verify/step3.js": 1,
+    "../../Dev/Temp/flixy-verify/step4.js": 1,
+    "apps/mobile/src/features/entitlements/hooks.ts": 1,
+    "../../Dev/Temp/flixy-verify/step5.js": 1,
+    "supabase/migrations/0043_catalogue_pipeline_live.sql": 1,
+    "../../Dev/Temp/flixy-verify/secrets.js": 1,
+    "../../Dev/Temp/flixy-verify/invoke.js": 1,
+    "../../Dev/Temp/flixy-verify/catalog.py": 1,
+    "supabase/migrations/0044_music_genre_and_embed_batch.sql": 1,
+    "../../Dev/Temp/flixy-verify/seed.js": 1,
+    "../../Dev/Temp/flixy-verify/step6.js": 1,
+    "apps/mobile/src/features/deck/__tests__/sessionAffinity.test.ts": 1,
+    "apps/mobile/src/features/deck/sessionAffinity.ts": 1,
+    "../../Dev/Temp/flixy-verify/ni.py": 1,
+    "../../Dev/Temp/flixy-verify/step7.js": 1
+  },
   "anatomy_hits": 0,
-  "anatomy_misses": 0,
+  "anatomy_misses": 6,
   "repeated_reads_warned": 0,
   "cerebrum_warnings": 0,
   "stop_count": 0

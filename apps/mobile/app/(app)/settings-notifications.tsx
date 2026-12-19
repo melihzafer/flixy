@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Pressable, Switch } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
 
 import { SettingsRow } from '../../src/components/ListRow';
 import { SettingsPage } from '../../src/components/SettingsPage';
@@ -24,26 +24,37 @@ export default function SettingsNotifications() {
       <SettingsRow
         label={t('settingsPages.notifications.push', 'Push')}
         value={pushEnabled ? t('profile.on', 'On') : t('profile.off', 'Off')}
-        subtitle={t(
-          'settingsPages.notifications.pushSub',
-          'New availability and watchlist reminders.',
-        )}
-        accessibilityLabel={t('settingsPages.notifications.push', 'Push notifications')}
+        subtitle={
+          update.isError
+            ? t('settingsPages.notifications.pushError', "Couldn't save that. Try again.")
+            : t('settingsPages.notifications.pushSub', 'New availability and watchlist reminders.')
+        }
+        // Satir etkilesimsiz; tek etkilesimli oge Switch (ekran okuyucu iki kez okumasin).
+        accessible={false}
         trailing={
           <Pressable
             accessibilityRole="switch"
             accessibilityLabel={t('settingsPages.notifications.push', 'Push notifications')}
-            accessibilityState={{ checked: pushEnabled }}
+            accessibilityState={{ checked: pushEnabled, disabled: update.isPending }}
+            disabled={update.isPending}
             onPress={() => update.mutate({ notifications_enabled: !pushEnabled })}
-            style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+            style={{ minWidth: 48, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Switch
+            <View
               pointerEvents="none"
-              value={pushEnabled}
-              onValueChange={() => undefined}
-              trackColor={{ false: colors.surface3, true: colors.accent }}
-              thumbColor={colors.text}
-            />
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Switch
+                accessible={false}
+                focusable={false}
+                value={pushEnabled}
+                disabled={update.isPending}
+                onValueChange={(next) => update.mutate({ notifications_enabled: next })}
+                trackColor={{ false: colors.surface3, true: colors.accent }}
+                thumbColor={colors.text}
+              />
+            </View>
           </Pressable>
         }
       />

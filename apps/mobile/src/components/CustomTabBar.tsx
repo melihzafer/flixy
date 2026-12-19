@@ -1,11 +1,12 @@
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Clapperboard, Heart, Search, UserRound } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { track } from '../../src/lib/analytics';
 import { colors, fonts } from '../../src/theme/tokens';
+import { Text } from './Text';
 
 const TABS = [
   { name: 'deck', Icon: Clapperboard, labelKey: 'deck.title' },
@@ -54,18 +55,25 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
             target: route.key,
             canPreventDefault: true,
           });
-          track('tab_pressed', { tab: route.name });
+          // Re-pressing the focused tab only emits tabPress (screens that use
+          // useScrollToTop react to it); it is not navigation, so don't track it.
           if (!isFocused && !event.defaultPrevented) {
+            track('tab_pressed', { tab: route.name });
             navigation.navigate(route.name, route.params);
           }
+        };
+
+        const onLongPress = () => {
+          navigation.emit({ type: 'tabLongPress', target: route.key });
         };
 
         return (
           <Pressable
             key={route.key}
             onPress={onPress}
+            onLongPress={onLongPress}
             hitSlop={12}
-            accessibilityRole="button"
+            accessibilityRole="tab"
             accessibilityState={isFocused ? { selected: true } : {}}
             accessibilityLabel={
               (options.tabBarAccessibilityLabel as string | undefined) ?? t(tab.labelKey)
@@ -105,6 +113,8 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
               </View>
               <Text
                 numberOfLines={1}
+                // Cap OS font scaling so the label can't clip inside the fixed bar.
+                maxFontSizeMultiplier={1.3}
                 style={{
                   fontFamily: fonts.bodySemi,
                   fontSize: 10,

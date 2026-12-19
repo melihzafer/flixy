@@ -26,6 +26,14 @@
         "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       }
     },
+    "preview-arm64": {
+      "extends": "preview",
+      "env": {
+        "APP_VARIANT": "preview",
+        "ANDROID_ARM_ONLY": "1",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      }
+    },
     "production": {
       "channel": "production",
       "environment": "production",

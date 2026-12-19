@@ -8,7 +8,7 @@ import { Text } from './Text';
 type Props = {
   title?: string;
   subtitle?: string;
-  status?: string;
+  status?: string | undefined;
   right?: ReactNode;
 };
 
@@ -47,7 +47,7 @@ export function AppHeader({ title, subtitle, status, right }: Props) {
           </Text>
         ) : null}
         {status ? (
-          <Text numberOfLines={1} style={styles.status}>
+          <Text numberOfLines={2} style={styles.status}>
             {status}
           </Text>
         ) : null}
@@ -95,8 +95,8 @@ const styles = StyleSheet.create({
   status: {
     color: colors.textMuted,
     fontFamily: fonts.body,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 16,
     marginTop: 2,
   },
   right: {

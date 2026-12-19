@@ -50,4 +50,17 @@ describe('getSearchUiState', () => {
       }),
     ).toBe('offline_fallback');
   });
+
+  it('reports error distinctly from empty, but only once fetching has settled', () => {
+    expect(getSearchUiState({ query: 'sherlock', isFetching: false, isError: true })).toBe('error');
+    expect(
+      getSearchUiState({ query: 'sherlock', isFetching: false, isError: true, result: baseResult }),
+    ).toBe('error');
+    // Retry in flight: show searching, not error.
+    expect(getSearchUiState({ query: 'sherlock', isFetching: true, isError: true })).toBe(
+      'searching',
+    );
+    // Short query is always idle, even with a stale error.
+    expect(getSearchUiState({ query: 's', isFetching: false, isError: true })).toBe('idle');
+  });
 });

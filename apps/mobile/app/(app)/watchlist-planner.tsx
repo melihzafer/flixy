@@ -1,19 +1,23 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import type { TFunction } from 'i18next';
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   Clock3,
   Film,
   RotateCcw,
+  Share2,
   Sparkles,
   Users,
   X,
 } from 'lucide-react-native';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { Alert, BackHandler, Platform, Pressable, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { SwipeDirection, Title } from '@flixy/shared';
 
@@ -30,8 +34,11 @@ import {
   type WatchlistPlannerCandidate,
   type WatchlistRuntimeFilter,
   aggregateGroupVotes,
+  filterWatchlistCandidates,
   rankTonightCandidates,
 } from '../../src/features/watchlist/planner';
+import { FALLBACK_STREAMING_SERVICES } from '../../src/lib/fallbackCatalogue';
+import { buildShareMessage, shareTitleMessage, titleShareLinks } from '../../src/lib/share';
 import { colors, fonts } from '../../src/theme/tokens';
 
 type PlannerMode = 'tonight' | 'together';
@@ -56,13 +63,18 @@ export default function WatchlistPlannerScreen() {
   const { t } = useTranslation();
   const params = useLocalSearchParams<{ mode?: string }>();
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<PlannerMode>(
     params.mode === 'together' ? 'together' : 'tonight',
   );
   const [kind, setKind] = useState<WatchlistKindFilter>('all');
   const [runtime, setRuntime] = useState<WatchlistRuntimeFilter>('any');
   const [serviceId, setServiceId] = useState<string | null>(null);
-  const [rerollOffset, setRerollOffset] = useState(0);
+  const [rerollCount, setRerollCount] = useState(0);
+  const [showRefine, setShowRefine] = useState(false);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  // Hizli cift dokunusta ayni karti iki kez oylamayi engeller (state flush'tan once).
+  const commitLock = useRef(false);
   const [participantCount, setParticipantCount] = useState<(typeof PARTICIPANT_COUNTS)[number]>(2);
   const [pickBudget, setPickBudget] = useState<WatchlistPickBudget>(5);
   const [phase, setPhase] = useState<PlannerPhase>('setup');
@@ -71,6 +83,12 @@ export default function WatchlistPlannerScreen() {
   const [votes, setVotes] = useState<GroupVote[]>([]);
 
   const { entries, isLoading, isError, refetch } = useWatchlist('all');
+  const queryClient = useQueryClient();
+  // The hook's refetch only reloads the saved rows; title details failures need their own retry.
+  const retryAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['titles', 'byIds'] });
+    void refetch();
+  };
   const candidates = useMemo(
     () =>
       entries.filter(
@@ -82,10 +100,23 @@ export default function WatchlistPlannerScreen() {
     () => ({ kind, runtime, serviceId, excludeWatched: true }),
     [kind, runtime, serviceId],
   );
-  const rankedPool = useMemo(
-    () => rankTonightCandidates(candidates, plannerFilter, 50),
-    [candidates, plannerFilter],
-  );
+  const rankedPool = useMemo(() => {
+    // planner.ts runtime bilinmeyen her seyi eler; dizilerde sure sik eksik oldugundan
+    // bilinmeyen sureli dizileri kullaniciya gostermeye devam et (filmler elenir).
+    const base =
+      runtime === 'any'
+        ? candidates
+        : candidates.filter((candidate) =>
+            candidate.title.runtimeMinutes == null
+              ? candidate.title.kind === 'tv'
+              : filterWatchlistCandidates([candidate], {
+                  kind: 'all',
+                  runtime,
+                  excludeWatched: false,
+                }).length > 0,
+          );
+    return rankTonightCandidates(base, { ...plannerFilter, runtime: 'any' }, 50);
+  }, [candidates, plannerFilter, runtime]);
   const serviceFilters = useMemo(() => {
     const services = new Set<string>();
     for (const candidate of candidates) {
@@ -93,12 +124,15 @@ export default function WatchlistPlannerScreen() {
     }
     return Array.from(services).sort().slice(0, 5);
   }, [candidates]);
-  const tonightCandidates = useMemo(() => {
-    if (rankedPool.length === 0) return [];
-    const offset = rerollOffset % rankedPool.length;
-    const rotated = [...rankedPool.slice(offset), ...rankedPool.slice(0, offset)];
-    return rotated.slice(0, 3);
-  }, [rankedPool, rerollOffset]);
+  const tonightCandidates = useMemo(
+    () => pickRerollPage(rankedPool, rerollCount),
+    [rankedPool, rerollCount],
+  );
+  // Filtre degisince yeni havuz: reroll sayacini ve secimi sifirla.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: filtre degisimi tetikleyici
+  useEffect(() => {
+    setRerollCount(0);
+  }, [kind, runtime, serviceId]);
   const groupPool = useMemo(
     () => rankedPool.slice(0, Math.max(12, pickBudget * participantCount * 2)),
     [participantCount, pickBudget, rankedPool],
@@ -121,8 +155,13 @@ export default function WatchlistPlannerScreen() {
     [groupPool, participantCount, pickBudget, votes],
   );
   const showServiceFilter = serviceFilters.length > 0;
+  const activeFilterCount =
+    (kind !== 'all' ? 1 : 0) + (runtime !== 'any' ? 1 : 0) + (serviceId ? 1 : 0);
   const cardWidth = Math.min(width - 36, 540);
-  const cardHeight = Math.min(height * 0.58, 540);
+  // Header(~76) + kisi satiri(~24) + butonlar(~52) + bosluklar + guvenli alan dusulur,
+  // boylece kisa Android ekranlarda Pick/Skip butonlari disari itilmez.
+  const availableHeight = height - insets.top - insets.bottom - 76 - 24 - 52 - 14 * 3 - 24;
+  const cardHeight = Math.max(200, Math.min(height * 0.58, 540, availableHeight));
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -134,6 +173,7 @@ export default function WatchlistPlannerScreen() {
     setVotes([]);
     setParticipantIndex(0);
     setCurrentIndex(0);
+    setPickedId(null);
     setPhase('swiping');
   }, [groupPool.length]);
 
@@ -141,12 +181,58 @@ export default function WatchlistPlannerScreen() {
     setVotes([]);
     setParticipantIndex(0);
     setCurrentIndex(0);
+    setPickedId(null);
     setPhase('setup');
   }, []);
 
+  // Her oy index/faz degistirir; state yansiyinca kilidi birak.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: kilit state degisimiyle acilir
+  useEffect(() => {
+    commitLock.current = false;
+  }, [currentIndex, participantIndex, phase]);
+
+  // Oylar hic olmadiysa (setup/results) direkt cik; swiping/handoff'ta onay iste.
+  const requestDiscard = useCallback(() => {
+    if (phase !== 'swiping' && phase !== 'handoff') {
+      resetGroupRound();
+      return;
+    }
+    const title = t('watchlist.planner.discardTitle', 'Discard this round?');
+    const body = t(
+      'watchlist.planner.discardBody',
+      "Everyone's picks so far will be lost. This can't be undone.",
+    );
+    if (Platform.OS === 'web') {
+      const confirmFn = (globalThis as { confirm?: (message: string) => boolean }).confirm;
+      if (!confirmFn || confirmFn(`${title} - ${body}`)) resetGroupRound();
+      return;
+    }
+    Alert.alert(title, body, [
+      { text: t('watchlist.planner.discardKeep', 'Keep going'), style: 'cancel' },
+      {
+        text: t('watchlist.planner.discardConfirm', 'Discard'),
+        style: 'destructive',
+        onPress: resetGroupRound,
+      },
+    ]);
+  }, [phase, resetGroupRound, t]);
+
+  // Android donanim geri tusu: round icindeyken ekrandan cikma, bir faz geri git.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (phase === 'setup') return false;
+        requestDiscard();
+        return true;
+      });
+      return () => sub.remove();
+    }, [phase, requestDiscard]),
+  );
+
   const handleGroupCommit = useCallback(
     (direction: SwipeDirection) => {
-      if (phase !== 'swiping' || !currentCandidate) return;
+      if (phase !== 'swiping' || !currentCandidate || commitLock.current) return;
+      commitLock.current = true;
       const nextVotes =
         direction === 'right'
           ? [
@@ -231,7 +317,7 @@ export default function WatchlistPlannerScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('watchlist.retry', 'Retry loading watchlist')}
-            onPress={() => void refetch()}
+            onPress={retryAll}
             style={{
               minHeight: 48,
               paddingHorizontal: 20,
@@ -257,7 +343,7 @@ export default function WatchlistPlannerScreen() {
           <PlannerHeader
             title={t('watchlist.planner.together', 'Together')}
             subtitle={t('watchlist.planner.passPhone', 'Pass the phone when you finish')}
-            onBack={resetGroupRound}
+            onBack={requestDiscard}
             right={`${currentParticipantPicks}/${pickBudget}`}
           />
           <View
@@ -296,12 +382,6 @@ export default function WatchlistPlannerScreen() {
                   cardWidth={cardWidth}
                   cardHeight={cardHeight}
                   onCommit={handleGroupCommit}
-                  onTap={() =>
-                    router.push({
-                      pathname: '/(app)/title/[id]',
-                      params: { id: currentCandidate.title.id },
-                    })
-                  }
                   overlayLabels={{
                     right: t('watchlist.planner.pick', 'Pick'),
                     left: t('watchlist.planner.skip', 'Skip'),
@@ -386,7 +466,7 @@ export default function WatchlistPlannerScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            onPress={resetGroupRound}
+            onPress={requestDiscard}
             style={{
               minHeight: 48,
               paddingHorizontal: 18,
@@ -412,16 +492,40 @@ export default function WatchlistPlannerScreen() {
         />
         <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 28, gap: 10 }}>
           {groupResults.length > 0 ? (
-            groupResults.map((result) => (
-              <ResultRow
-                key={result.title.id}
-                result={result}
-                onPress={() =>
-                  router.push({ pathname: '/(app)/title/[id]', params: { id: result.title.id } })
-                }
-                t={t}
-              />
-            ))
+            <>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPickedId(pickTieBreaker(groupResults))}
+                style={({ pressed }) => ({
+                  minHeight: 54,
+                  borderRadius: 14,
+                  backgroundColor: colors.accent,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  opacity: pressed ? 0.85 : 1,
+                })}
+              >
+                <Sparkles size={17} color={colors.onAccent} strokeWidth={2.2} />
+                <Text style={{ fontFamily: fonts.bodyBold, color: colors.onAccent }}>
+                  {pickedId
+                    ? t('watchlist.planner.pickAgain', 'Pick another for me')
+                    : t('watchlist.planner.pickForMe', 'Pick one for me')}
+                </Text>
+              </Pressable>
+              {groupResults.map((result) => (
+                <ResultRow
+                  key={result.title.id}
+                  result={result}
+                  highlighted={pickedId === result.title.id}
+                  onPress={() =>
+                    router.push({ pathname: '/(app)/title/[id]', params: { id: result.title.id } })
+                  }
+                  t={t}
+                />
+              ))}
+            </>
           ) : (
             <View style={{ alignItems: 'center', gap: 10, paddingVertical: 60 }}>
               <Text
@@ -474,7 +578,9 @@ export default function WatchlistPlannerScreen() {
         title={t('watchlist.planner.title', 'Choose what to watch')}
         subtitle={t('watchlist.planner.subtitle', 'Turn the backlog into one clear next move')}
         onBack={goBack}
-        right={String(rankedPool.length)}
+        right={t('watchlist.planner.titlesCount', '{{count}} titles', {
+          count: rankedPool.length,
+        })}
       />
       <View style={{ paddingHorizontal: 16, paddingBottom: 32, gap: 16 }}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -496,41 +602,70 @@ export default function WatchlistPlannerScreen() {
           />
         </View>
 
-        <View style={{ gap: 8 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showRefine }}
+          onPress={() => setShowRefine((value) => !value)}
+          style={({ pressed }) => ({
+            minHeight: 44,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            opacity: pressed ? 0.8 : 1,
+          })}
+        >
           <Text style={{ fontFamily: fonts.bodySemi, color: colors.text }}>
-            {t('watchlist.planner.context', 'Set the context')}
+            {activeFilterCount > 0
+              ? t('watchlist.planner.refineActive', 'Refine ({{count}})', {
+                  count: activeFilterCount,
+                })
+              : t('watchlist.planner.refine', 'Refine')}
           </Text>
-          <FilterStrip values={KIND_FILTERS} selected={kind} onSelect={setKind} t={t} />
-          <FilterStrip values={RUNTIME_FILTERS} selected={runtime} onSelect={setRuntime} t={t} />
-          {showServiceFilter && (
-            <View style={{ gap: 8 }}>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                {t('watchlist.planner.service', 'Where can we watch?')}
-              </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <FilterChip
-                  label={t('watchlist.planner.anyService', 'Any service')}
-                  active={!serviceId}
-                  onPress={() => setServiceId(null)}
-                />
-                {serviceFilters.map((id) => (
+          <ChevronDown
+            size={18}
+            color={colors.textMuted}
+            style={{ transform: [{ rotate: showRefine ? '180deg' : '0deg' }] }}
+          />
+        </Pressable>
+
+        {showRefine && (
+          <View style={{ gap: 8 }}>
+            <Text style={{ fontFamily: fonts.bodySemi, color: colors.text }}>
+              {t('watchlist.planner.context', 'Set the context')}
+            </Text>
+            <FilterStrip values={KIND_FILTERS} selected={kind} onSelect={setKind} t={t} />
+            <FilterStrip values={RUNTIME_FILTERS} selected={runtime} onSelect={setRuntime} t={t} />
+            {showServiceFilter && (
+              <View style={{ gap: 8 }}>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  {t('watchlist.planner.service', 'Where can we watch?')}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   <FilterChip
-                    key={id}
-                    label={prettyService(id)}
-                    active={serviceId === id}
-                    onPress={() => setServiceId(id)}
+                    label={t('watchlist.planner.anyService', 'Any service')}
+                    active={!serviceId}
+                    onPress={() => setServiceId(null)}
                   />
-                ))}
+                  {serviceFilters.map((id) => (
+                    <FilterChip
+                      key={id}
+                      label={serviceName(id)}
+                      active={serviceId === id}
+                      onPress={() => setServiceId(id)}
+                    />
+                  ))}
+                </View>
               </View>
-            </View>
-          )}
-        </View>
+            )}
+          </View>
+        )}
 
         {mode === 'tonight' ? (
           <TonightMode
             candidates={tonightCandidates}
             poolCount={rankedPool.length}
-            onReroll={() => setRerollOffset((value) => value + 3)}
+            runtimeFiltered={runtime !== 'any'}
+            onReroll={() => setRerollCount((value) => value + 1)}
             onOpen={(title) =>
               router.push({ pathname: '/(app)/title/[id]', params: { id: title.id } })
             }
@@ -558,6 +693,7 @@ function PlannerHeader({
   right,
   onBack,
 }: { title: string; subtitle: string; right: string; onBack: () => void }) {
+  const { t } = useTranslation();
   return (
     <View
       style={{
@@ -572,7 +708,7 @@ function PlannerHeader({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Back"
+        accessibilityLabel={t('common.back', 'Back')}
         onPress={onBack}
         style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
       >
@@ -703,12 +839,14 @@ function FilterChip({
 function TonightMode({
   candidates,
   poolCount,
+  runtimeFiltered,
   onReroll,
   onOpen,
   t,
 }: {
   candidates: WatchlistPlannerCandidate[];
   poolCount: number;
+  runtimeFiltered: boolean;
   onReroll: () => void;
   onOpen: (title: Title) => void;
   t: TFunction;
@@ -731,8 +869,11 @@ function TonightMode({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('watchlist.planner.reroll', 'Reroll shortlist')}
+          accessibilityState={{ disabled: poolCount <= 3 }}
+          disabled={poolCount <= 3}
           onPress={onReroll}
           style={{
+            opacity: poolCount <= 3 ? 0.4 : 1,
             minHeight: 44,
             paddingHorizontal: 12,
             borderRadius: 12,
@@ -750,6 +891,14 @@ function TonightMode({
           </Text>
         </Pressable>
       </View>
+      {poolCount > 0 && poolCount < 6 && (
+        <Text style={{ color: colors.textDim, fontSize: 12 }}>
+          {t(
+            'watchlist.planner.smallPool',
+            'Only a few titles fit, so rerolls will repeat. Widen the filters for more variety.',
+          )}
+        </Text>
+      )}
       {candidates.length > 0 ? (
         candidates.map((candidate, index) => (
           <TonightCandidateRow
@@ -763,10 +912,17 @@ function TonightMode({
       ) : (
         <EmptyPlannerState
           title={t('watchlist.planner.noPool', 'No titles fit this context')}
-          body={t(
-            'watchlist.planner.noPoolHint',
-            'Widen the runtime or service filter and try again.',
-          )}
+          body={
+            runtimeFiltered
+              ? t(
+                  'watchlist.planner.noPoolRuntimeHint',
+                  'Movies without a known runtime are hidden by the length filter. Try "Any length" or another service.',
+                )
+              : t(
+                  'watchlist.planner.noPoolHint',
+                  'Widen the runtime or service filter and try again.',
+                )
+          }
         />
       )}
     </View>
@@ -819,6 +975,8 @@ function TonightCandidateRow({
           <Image
             source={{ uri: display.posterUrl }}
             contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={candidate.title.id}
             style={{ width: '100%', height: '100%' }}
           />
         ) : (
@@ -1008,10 +1166,24 @@ function RoundAction({
 
 function ResultRow({
   result,
+  highlighted,
   onPress,
   t,
-}: { result: ReturnType<typeof aggregateGroupVotes>[number]; onPress: () => void; t: TFunction }) {
+}: {
+  result: ReturnType<typeof aggregateGroupVotes>[number];
+  highlighted: boolean;
+  onPress: () => void;
+  t: TFunction;
+}) {
   const display = toTitleDisplay(result.title);
+  const onShare = () => {
+    const links = titleShareLinks(result.title);
+    void shareTitleMessage({
+      title: display.title,
+      message: buildShareMessage(display.title, display.year, links),
+      url: links.webUrl,
+    });
+  };
   const label =
     result.label === 'match'
       ? t('watchlist.planner.resultMatch', 'Match')
@@ -1023,7 +1195,7 @@ function ResultRow({
       ? t('watchlist.planner.voteOne', '{{count}} vote', { count: result.voteCount })
       : t('watchlist.planner.voteMany', '{{count}} votes', { count: result.voteCount });
   const services = Array.from(
-    new Set(result.title.availability.map((entry) => prettyService(entry.serviceId))),
+    new Set(result.title.availability.map((entry) => serviceName(entry.serviceId))),
   )
     .slice(0, 2)
     .join(' · ');
@@ -1037,9 +1209,9 @@ function ResultRow({
       style={({ pressed }) => ({
         minHeight: 92,
         borderRadius: 16,
-        backgroundColor: pressed ? colors.accentDim : colors.surface2,
-        borderWidth: 1,
-        borderColor: pressed ? colors.accentBorder : colors.border,
+        backgroundColor: pressed || highlighted ? colors.accentDim : colors.surface2,
+        borderWidth: highlighted ? 2 : 1,
+        borderColor: pressed || highlighted ? colors.accentBorder : colors.border,
         padding: 10,
         flexDirection: 'row',
         gap: 12,
@@ -1059,11 +1231,18 @@ function ResultRow({
           <Image
             source={{ uri: display.posterUrl }}
             contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={result.title.id}
             style={{ width: '100%', height: '100%' }}
           />
         ) : null}
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        {highlighted && (
+          <Text style={{ color: colors.accent, fontFamily: fonts.bodyBold, fontSize: 11 }}>
+            {t('watchlist.planner.tonightsPick', "Tonight's pick")}
+          </Text>
+        )}
         <Text
           style={{ color: colors.text, fontFamily: fonts.bodySemi, fontSize: 16 }}
           numberOfLines={2}
@@ -1083,7 +1262,17 @@ function ResultRow({
           {[display.year, display.runtime, services].filter(Boolean).join(' · ')}
         </Text>
       </View>
-      <Check size={18} color={result.label === 'match' ? colors.right : colors.textDim} />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('watchlist.planner.shareTitle', 'Share {{title}}', {
+          title: display.title,
+        })}
+        hitSlop={6}
+        onPress={onShare}
+        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Share2 size={18} color={colors.textMuted} strokeWidth={2} />
+      </Pressable>
     </Pressable>
   );
 }
@@ -1112,4 +1301,57 @@ function prettyService(id: string): string {
     .split('_')
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
+}
+
+// Watchlist ekraniyla ayni servis adlari (katalog adi, yoksa title-case).
+function serviceName(id: string): string {
+  return (
+    FALLBACK_STREAMING_SERVICES.find((service) => service.id === id)?.name ?? prettyService(id)
+  );
+}
+
+// Deterministik PRNG: ayni tohum ayni karisimi verir (render'lar arasi stabil).
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Reroll sayfalari: ilk tur siralamayi korur, sonraki turlar havuzu karistirir;
+ * bir tur bitmeden hicbir baslik tekrar etmez. Son sayfa eksikse bastan tamamlanir.
+ */
+function pickRerollPage<T>(pool: readonly T[], rerollCount: number, pageSize = 3): T[] {
+  if (pool.length === 0) return [];
+  if (pool.length <= pageSize) return pool.slice();
+  const pages = Math.ceil(pool.length / pageSize);
+  const cycle = Math.floor(rerollCount / pages);
+  const page = rerollCount % pages;
+  const order = pool.slice();
+  if (cycle > 0) {
+    const random = mulberry32(cycle * 7919);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [order[i], order[j]] = [order[j] as T, order[i] as T];
+    }
+  }
+  const slice = order.slice(page * pageSize, page * pageSize + pageSize);
+  if (slice.length < pageSize) {
+    const fill = order.filter((item) => !slice.includes(item)).slice(0, pageSize - slice.length);
+    return [...slice, ...fill];
+  }
+  return slice;
+}
+
+// Esitlik bozucu: en yuksek oy sayisina sahip sonuclar arasindan rastgele biri.
+function pickTieBreaker(results: ReturnType<typeof aggregateGroupVotes>): string | null {
+  const top = results[0]?.voteCount ?? 0;
+  const tied = results.filter((result) => result.voteCount === top);
+  if (tied.length === 0) return null;
+  return tied[Math.floor(Math.random() * tied.length)]?.title.id ?? null;
 }

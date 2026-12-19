@@ -14,7 +14,12 @@ import type { Title } from '@flixy/shared';
  *   links; iOS additionally gets the url for rich previews.
  */
 
-export const WEB_APP_ORIGIN = 'https://flixy-web.vercel.app';
+// Özel alan adına geçildiğinde paylaşılan linkler kırılmasın diye env'den okunur.
+// Expo yalnızca literal `process.env.EXPO_PUBLIC_*` erişimini inline eder.
+const DEFAULT_WEB_APP_ORIGIN = 'https://flixy-web.vercel.app';
+export const WEB_APP_ORIGIN = (
+  process.env.EXPO_PUBLIC_WEB_APP_ORIGIN?.trim() || DEFAULT_WEB_APP_ORIGIN
+).replace(/\/+$/, '');
 
 export function titleWebUrl(titleId: string): string {
   return `${WEB_APP_ORIGIN}/title/${titleId}`;
@@ -36,15 +41,29 @@ export function titleShareLinks(title: Pick<Title, 'id' | 'trailerKey'>): TitleS
   };
 }
 
+/** Minimal translator shape so this module stays free of react-i18next. */
+export type ShareTranslate = (
+  key: string,
+  fallback: string,
+  options?: Record<string, unknown>,
+) => string;
+
+const defaultTranslate: ShareTranslate = (_key, fallback, options) =>
+  fallback.replace(/\{\{(\w+)\}\}/g, (_m, name: string) => String(options?.[name] ?? ''));
+
 export function buildShareMessage(
   displayTitle: string,
   year: string | number | null | undefined,
   links: TitleShareLinks,
+  translate: ShareTranslate = defaultTranslate,
 ): string {
+  const titleWithYear = `${displayTitle}${year ? ` (${year})` : ''}`;
   const lines = [
-    `Flixy pick: ${displayTitle}${year ? ` (${year})` : ''}`,
+    translate('share.message', 'Flixy pick: {{title}}', { title: titleWithYear }),
     links.webUrl,
-    links.trailerUrl ? `Trailer: ${links.trailerUrl}` : null,
+    links.trailerUrl
+      ? `${translate('share.watchTrailer', 'Watch trailer')}: ${links.trailerUrl}`
+      : null,
   ];
   return lines.filter(Boolean).join('\n');
 }
@@ -74,7 +93,9 @@ export async function shareTitleMessage(input: {
     const nav = typeof navigator !== 'undefined' ? navigator : null;
     if (nav && 'share' in nav && typeof nav.share === 'function') {
       try {
-        await nav.share({ title: input.title, text: input.message, url: input.url });
+        // `message` already embeds the link; passing `url` too made many
+        // targets (iMessage, WhatsApp) show it twice.
+        await nav.share({ title: input.title, text: input.message });
         return 'shared';
       } catch (error) {
         // AbortError = user closed the OS share sheet; anything else falls
@@ -86,13 +107,14 @@ export async function shareTitleMessage(input: {
   }
 
   try {
-    await Share.share({
+    const result = await Share.share({
       title: input.title,
       message: input.message,
       // iOS-only; Android reads the message.
       url: input.url,
     });
-    return 'shared';
+    // Sheet kapatıldıysa (iOS) 'shared' dönmeyelim.
+    return result.action === Share.dismissedAction ? 'dismissed' : 'shared';
   } catch {
     return 'dismissed';
   }

@@ -64,6 +64,7 @@ export default function EditLanguagesScreen() {
   };
 
   const save = () => {
+    update.reset();
     update.mutate(
       {
         preferred_languages: Array.from(preferred),
@@ -107,10 +108,14 @@ export default function EditLanguagesScreen() {
               testID={`settings-language-${language.id}`}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              accessibilityLabel={`${language.label}${active ? ', selected' : ''}`}
+              accessibilityLabel={
+                active
+                  ? t('watchlist.chipSelected', '{{label}}, selected', { label: language.label })
+                  : language.label
+              }
               onPress={() => toggle(language.id)}
               style={{
-                minHeight: 36,
+                minHeight: 44,
                 paddingHorizontal: 12,
                 borderRadius: 12,
                 borderWidth: 1,
@@ -146,6 +151,14 @@ export default function EditLanguagesScreen() {
       </Text>
 
       <View style={{ gap: 8 }}>
+        {update.isError ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.left, fontSize: 13 }}>
+            {t(
+              'settingsPages.languages.saveError',
+              "Couldn't save your languages. Tap Save to try again.",
+            )}
+          </Text>
+        ) : null}
         <Button
           testID="settings-languages-save"
           label={t('settingsPages.languages.save', 'Save languages')}
@@ -177,7 +190,7 @@ function ModeTab({
       accessibilityState={{ selected }}
       onPress={onPress}
       style={{
-        minHeight: 38,
+        minHeight: 44,
         paddingHorizontal: 13,
         borderRadius: 12,
         borderWidth: 1,

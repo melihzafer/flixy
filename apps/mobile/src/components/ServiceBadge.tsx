@@ -17,6 +17,10 @@ const BRAND: Record<string, { bg: string; letter: string; border?: string }> = {
   hulu: { bg: '#1CE783', letter: 'H' },
   paramount: { bg: '#0064FF', letter: 'P' },
   peacock: { bg: '#16120F', letter: 'P', border: 'rgba(255,77,28,0.22)' },
+  exxen: { bg: '#E6B800', letter: 'E' },
+  movistar: { bg: '#019DF4', letter: 'M' },
+  canal_plus: { bg: '#151311', letter: 'C', border: 'rgba(245,245,240,0.14)' },
+  globoplay: { bg: '#F5333F', letter: 'G' },
 };
 
 type Size = 'sm' | 'md' | 'lg';

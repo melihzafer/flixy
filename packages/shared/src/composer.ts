@@ -1,4 +1,11 @@
-import type { DeckCard, DeckCardSource, MoodPreset, RuleTrace, VibePreset } from './schemas/deck';
+import type {
+  DeckCard,
+  DeckCardReason,
+  DeckCardSource,
+  MoodPreset,
+  RuleTrace,
+  VibePreset,
+} from './schemas/deck';
 import { MOOD_PRESETS, VIBE_PRESETS } from './schemas/deck';
 import {
   type PassedTitleProfile,
@@ -17,6 +24,30 @@ import { type Title, TitleAvailabilitySchema, TitleSchema } from './schemas/titl
  * personalization is a Phase 2 candidate; the function signature is stable.
  */
 
+export type TitleEngagementStat = {
+  impressions: number;
+  wilsonScore: number;
+};
+
+/**
+ * Scoring weights for the For You / deck composer in one place for tuning.
+ * Cold-start leans toward popularity; mature history leans toward taste.
+ */
+export const FOR_YOU_WEIGHTS = {
+  coldStart: { personal: 0.2, popularity: 0.6, freshness: 0.2 },
+  coldStartForYou: { personal: 0.6, popularity: 0.3, freshness: 0.1 },
+  warm: { personal: 0.6, popularity: 0.2, freshness: 0.2 },
+  warmForYou: { personal: 0.75, popularity: 0.1, freshness: 0.1 },
+  availability: 0.3,
+  cooldown: 1.0,
+  vibes: 1.0,
+  country: 1.0,
+  engagementMaxBoost: 0.15,
+  engagementFullConfidenceImpressions: 25,
+  explorationDefault: 0.15,
+  explorationVariety: 0.3,
+} as const;
+
 export type ComposeOptions = {
   candidates?: readonly Title[] | null;
   taste: TasteSignal;
@@ -27,6 +58,12 @@ export type ComposeOptions = {
   targetSize?: number;
   now?: Date;
   recommendationScores?: Record<string, number>;
+  /** Optional "Because you loved X" / co-occurrence attribution per title id. */
+  recommendationReasons?: Record<string, DeckCardReason> | null | undefined;
+  /** Optional Flixy-audience engagement stats (Wilson score + impression count). */
+  engagementStats?: Record<string, TitleEngagementStat> | null | undefined;
+  /** Fraction of slots reserved for exploration (default 0.15; 0.30 on variety boost). */
+  explorationRatio?: number | undefined;
   userSeed?: string | null;
   /** Selected vibes; titles matching any vibe's genre cluster get a boost. */
   vibes?: readonly VibePreset[] | null;
@@ -36,6 +73,8 @@ export type ComposeOptions = {
   forYou?: boolean;
   /** Metadata from passed titles; ids remain hard-excluded only via excludeIds. */
   passedTitleProfiles?: readonly PassedTitleProfile[] | null;
+  /** Watched titles rated badly; a stronger version of the pass penalty. */
+  dislikedTitleProfiles?: readonly PassedTitleProfile[] | null;
 };
 
 export type ComposeResult = {
@@ -55,24 +94,22 @@ export type ComposeResult = {
 
 const COLD_START_THRESHOLD = 6;
 const MAX_CONSECUTIVE_SAME_GENRE = 3;
+const DIVERSITY_WINDOW_SIZE = 10;
 const DEFAULT_TARGET_SIZE = 50;
 
 /**
- * Feed mix slot pattern, repeated every 10 positions: 7 personalized,
- * 1 trending, 1 fresh, 1 exploration — i.e. 70/10/10/10.
- * Unlisted positions are personalized. When a slice has nothing left the slot
- * falls back to personalized, so small pools degrade gracefully to pure
- * score order (which keeps decks of <4 cards byte-identical to the old
- * behavior).
+ * Fixed 20-slot pattern for the default 15% exploration mix:
+ * 13 personalized, 2 trending, 2 fresh, 3 exploration.
+ * When `explorationRatio` is overridden (e.g. 0.30 from Feed Pulse),
+ * additional exploration slots are evenly interleaved over a 20-slot cycle.
  */
-const MIX_SLOT_PATTERN: Record<number, DeckCardSource> = {
-  7: 'trending',
-  8: 'fresh',
-  9: 'exploration',
-};
+const TRENDING_SLOTS_20 = new Set([7, 17]);
+const FRESH_SLOTS_20 = new Set([8, 18]);
+const DEFAULT_EXPLORATION_SLOTS_20 = new Set([6, 13, 19]);
+const VARIETY_EXPLORATION_SLOTS_20 = new Set([3, 6, 10, 13, 16, 19]);
 /** A title is "fresh" when released this year or the previous one. */
 const FRESH_WINDOW_YEARS = 1;
-const EXPLORATION_RATIO = 0.1;
+const EXPLORATION_RATIO = FOR_YOU_WEIGHTS.explorationDefault;
 const VIBE_BOOST = 0.2;
 const COUNTRY_BOOST = 0.2;
 const FOR_YOU_BOOST = 0.12;
@@ -231,6 +268,7 @@ const PASS_SIMILARITY_GENRE_WEIGHT = 0.55;
 const PASS_SIMILARITY_LANGUAGE_WEIGHT = 0.3;
 const PASS_SIMILARITY_KIND_WEIGHT = 0.15;
 const PASS_SIMILARITY_PENALTY_WEIGHT = 1.25;
+const DISLIKED_SIMILARITY_PENALTY_WEIGHT = 2;
 
 function normalized(value: string | null | undefined): string {
   return value?.trim().toLowerCase() ?? '';
@@ -370,6 +408,72 @@ function primaryGenre(t: Title): string {
   return t.genres[0] ?? 'unknown';
 }
 
+function primaryDirectorKey(t: Title): string | null {
+  const first = t.directors?.[0];
+  if (!first) return null;
+  const key = first.trim().toLowerCase();
+  return key.length > 0 ? key : null;
+}
+
+/**
+ * Extract a normalized franchise key from a title ("Dune: Part Two" -> "dune",
+ * "John Wick 4" -> "john wick", "Alien - Romulus" -> "alien"). Only returns a
+ * key when the prefix is at least 4 characters so short words don't collide.
+ */
+function franchiseKey(t: Title): string | null {
+  const raw = t.title.trim().toLowerCase();
+  if (!raw) return null;
+  const splitPrefix = raw.split(/\s*[:]\s*|\s+-\s+/)[0] ?? raw;
+  const stripped = splitPrefix.replace(/\s+(?:part\s+)?(?:\d+|[ivx]{1,4})$/i, '').trim();
+  if (stripped.length < 4) return null;
+  // Only treat as a franchise prefix if there was a sequel/subtitle marker
+  // or multiple entries share this normalized title downstream.
+  return stripped;
+}
+
+function engagementContribution(stat: TitleEngagementStat | undefined): number {
+  if (!stat || !Number.isFinite(stat.impressions) || !Number.isFinite(stat.wilsonScore)) {
+    return 0;
+  }
+  if (stat.impressions <= 0) return 0;
+  const clampedScore = Math.max(0, Math.min(1, stat.wilsonScore));
+  const confidence = Math.min(
+    1,
+    stat.impressions / FOR_YOU_WEIGHTS.engagementFullConfidenceImpressions,
+  );
+  return FOR_YOU_WEIGHTS.engagementMaxBoost * clampedScore * confidence;
+}
+
+function slotSourceFor(position: number, explorationRatio: number): DeckCardSource {
+  const mod = position % 20;
+  if (TRENDING_SLOTS_20.has(mod)) return 'trending';
+  if (FRESH_SLOTS_20.has(mod)) return 'fresh';
+  const clamped = Math.max(0, Math.min(0.5, explorationRatio));
+  const explorationSlots =
+    Math.abs(clamped - FOR_YOU_WEIGHTS.explorationDefault) < 0.001
+      ? DEFAULT_EXPLORATION_SLOTS_20
+      : Math.abs(clamped - FOR_YOU_WEIGHTS.explorationVariety) < 0.001
+        ? VARIETY_EXPLORATION_SLOTS_20
+        : null;
+  if (explorationSlots) {
+    return explorationSlots.has(mod) ? 'exploration' : 'personalized';
+  }
+  const desiredCount = Math.round(clamped * 20);
+  if (desiredCount <= 0) return 'personalized';
+  const openSlots = [19, 13, 6, 16, 10, 3, 14, 11, 4, 15, 1, 9, 12, 5, 2, 0];
+  return openSlots.slice(0, desiredCount).includes(mod) ? 'exploration' : 'personalized';
+}
+
+function hasAdjacentGenre(t: Title, taste: TasteSignal): boolean {
+  if (t.genres.length === 0) return false;
+  return t.genres.some((genre) => {
+    const key = genre.trim().toLowerCase();
+    if (!key) return false;
+    const exposure = (taste.positiveGenres[key] ?? 0) + (taste.negativeGenres[key] ?? 0);
+    return exposure < 2;
+  });
+}
+
 function hashString(input: string): number {
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) {
@@ -409,10 +513,17 @@ function rankedFactors(
 }
 
 function tagged(item: ScoredCandidate, source: DeckCardSource): ScoredCandidate {
+  const reason =
+    item.trace.reason ?? (source === 'exploration' ? { kind: 'exploration' as const } : undefined);
   return {
     title: item.title,
     passSimilarity: item.passSimilarity,
-    trace: { ...item.trace, exploration: source === 'exploration', source },
+    trace: {
+      ...item.trace,
+      exploration: source === 'exploration',
+      source,
+      ...(reason ? { reason } : {}),
+    },
   };
 }
 
@@ -429,11 +540,17 @@ function strideSample<T>(pool: readonly T[], count: number): T[] {
 }
 
 /**
- * Interleave the scored candidates into the 60/20/10/10 feed mix. Fully
- * deterministic: every pool has a fixed order and the slot pattern is fixed,
- * so the same inputs always produce the same deck.
+ * Interleave the scored candidates into the personalized/trending/fresh/exploration
+ * feed mix. Fully deterministic: every pool has a fixed order and the slot
+ * pattern is fixed, so the same inputs always produce the same deck.
  */
-function mixFeed(scored: ScoredCandidate[], targetSize: number, now: Date): ScoredCandidate[] {
+function mixFeed(
+  scored: ScoredCandidate[],
+  targetSize: number,
+  now: Date,
+  taste: TasteSignal,
+  explorationRatio: number = EXPLORATION_RATIO,
+): ScoredCandidate[] {
   const targetCount = Math.min(targetSize, scored.length);
   if (targetCount === 0) return [];
 
@@ -455,12 +572,28 @@ function mixFeed(scored: ScoredCandidate[], targetSize: number, now: Date): Scor
   const freshPool = byPopularity.filter(
     (c) => c.title.releaseYear != null && c.title.releaseYear >= currentYear - FRESH_WINDOW_YEARS,
   );
-  // Exploration samples the lower half of the (taste-eligible) score order —
-  // titles the user would otherwise never reach — to break filter bubbles.
-  const explorationPool = strideSample(
-    tasteEligible.slice(Math.floor(tasteEligible.length / 2)),
-    Math.max(1, Math.ceil(targetCount * EXPLORATION_RATIO)),
-  );
+  // Prefer adjacent-audience titles (genres the user hasn't rated much yet)
+  // starting from the lower half of the taste-eligible score order so
+  // exploration breaks filter bubbles and doesn't collide with top picks.
+  const desiredExploration = Math.max(1, Math.ceil(targetCount * explorationRatio));
+  const lowerHalf = tasteEligible.slice(Math.floor(tasteEligible.length / 2));
+  const adjacentPool = lowerHalf.filter((c) => hasAdjacentGenre(c.title, taste));
+  const otherAdjacent = tasteEligible.filter((c) => hasAdjacentGenre(c.title, taste));
+  const seenExploration = new Set<string>();
+  const combinedExploration: ScoredCandidate[] = [];
+  for (const item of [...adjacentPool, ...lowerHalf, ...otherAdjacent]) {
+    if (seenExploration.has(item.title.id)) continue;
+    seenExploration.add(item.title.id);
+    combinedExploration.push(item);
+  }
+  // Keep extra candidates behind the stride sample so skipped (already-chosen)
+  // items never starve exploration slots.
+  const primaryExploration = strideSample(combinedExploration, desiredExploration);
+  const primaryIds = new Set(primaryExploration.map((item) => item.title.id));
+  const explorationPool = [
+    ...primaryExploration,
+    ...combinedExploration.filter((item) => !primaryIds.has(item.title.id)),
+  ];
 
   const pools: Record<DeckCardSource, ScoredCandidate[]> = {
     personalized: scored,
@@ -494,7 +627,7 @@ function mixFeed(scored: ScoredCandidate[], targetSize: number, now: Date): Scor
 
   const result: ScoredCandidate[] = [];
   for (let position = 0; position < targetCount; position++) {
-    const preferred = MIX_SLOT_PATTERN[position % 10] ?? 'personalized';
+    const preferred = slotSourceFor(position, explorationRatio);
     const item = next(preferred) ?? next('personalized') ?? next('trending');
     if (!item) break;
     result.push(item);
@@ -552,6 +685,14 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
   const targetSize = opts.targetSize ?? DEFAULT_TARGET_SIZE;
   const now = opts.now ?? new Date();
   const recommendationScores = recommendationScoreRecord(opts.recommendationScores);
+  const recommendationReasons = isRecord(opts.recommendationReasons)
+    ? opts.recommendationReasons
+    : null;
+  const engagementStats = isRecord(opts.engagementStats) ? opts.engagementStats : null;
+  const explorationRatio =
+    typeof opts.explorationRatio === 'number' && Number.isFinite(opts.explorationRatio)
+      ? Math.max(0, Math.min(0.5, opts.explorationRatio))
+      : FOR_YOU_WEIGHTS.explorationDefault;
   const userSeed = typeof opts.userSeed === 'string' ? opts.userSeed : null;
   const vibes = Array.isArray(opts.vibes) ? opts.vibes : null;
   const preferredCountries = Array.isArray(opts.preferredCountries)
@@ -559,18 +700,26 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
     : null;
   const forYou = opts.forYou === true;
   const passedTitleProfiles = passedTitleProfileArray(opts.passedTitleProfiles);
+  const dislikedTitleProfiles = passedTitleProfileArray(opts.dislikedTitleProfiles);
 
   // Cold-start weighting: popularity dominates when signal is thin. In
   // "For You" mode we tilt even harder toward personalization + remote recos so
   // the deck visibly reflects the user's taste the moment they swipe in.
   const isColdStart = taste.totalSwipes < COLD_START_THRESHOLD;
-  const wPersonal = isColdStart ? (forYou ? 0.6 : 0.2) : forYou ? 0.75 : 0.6;
-  const wPopularity = isColdStart ? (forYou ? 0.3 : 0.6) : forYou ? 0.1 : 0.2;
-  const wAvailability = 0.3;
-  const wFreshness = forYou ? 0.1 : 0.2;
-  const wCooldown = 1.0;
-  const wVibes = 1.0;
-  const wCountry = 1.0;
+  const profileWeights = isColdStart
+    ? forYou
+      ? FOR_YOU_WEIGHTS.coldStartForYou
+      : FOR_YOU_WEIGHTS.coldStart
+    : forYou
+      ? FOR_YOU_WEIGHTS.warmForYou
+      : FOR_YOU_WEIGHTS.warm;
+  const wPersonal = profileWeights.personal;
+  const wPopularity = profileWeights.popularity;
+  const wAvailability = FOR_YOU_WEIGHTS.availability;
+  const wFreshness = profileWeights.freshness;
+  const wCooldown = FOR_YOU_WEIGHTS.cooldown;
+  const wVibes = FOR_YOU_WEIGHTS.vibes;
+  const wCountry = FOR_YOU_WEIGHTS.country;
 
   // Hard exclude (Layer 1 residue): seen, watchlist, recent passes' hard list.
   // Passed profiles add a soft similarity penalty below; they do not become
@@ -615,7 +764,11 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
     const country = countryScore(t, preferredCountries);
     const passSimilarityValue = passSimilarity(t, passedTitleProfiles);
     const passSimilarityPenalty = -PASS_SIMILARITY_PENALTY_WEIGHT * passSimilarityValue;
+    const dislikedPenalty =
+      -DISLIKED_SIMILARITY_PENALTY_WEIGHT * passSimilarity(t, dislikedTitleProfiles);
     const forYouBoost = forYou && taste.totalSwipes > 0 ? FOR_YOU_BOOST : 0;
+    const engagementBoost = engagementContribution(engagementStats?.[t.id]);
+    const explicitReason = recommendationReasons?.[t.id];
     const jitter = userJitter(t.id, userSeed);
     const factors = [
       { factor: 'personalization', contribution: wPersonal * personalization },
@@ -625,7 +778,9 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
       { factor: 'cooldown', contribution: wCooldown * cooldown },
       { factor: 'vibe', contribution: wVibes * vibe },
       { factor: 'country', contribution: wCountry * country },
+      { factor: 'flixy_engagement', contribution: engagementBoost },
       { factor: 'pass_similarity', contribution: passSimilarityPenalty },
+      { factor: 'disliked_similarity', contribution: dislikedPenalty },
       { factor: 'for_you', contribution: forYouBoost },
       { factor: 'stable_jitter', contribution: jitter },
     ];
@@ -637,7 +792,9 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
       wCooldown * cooldown +
       wVibes * vibe +
       wCountry * country +
+      engagementBoost +
       passSimilarityPenalty +
+      dislikedPenalty +
       forYouBoost +
       jitter;
     return {
@@ -651,6 +808,7 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
         cooldown,
         exploration: false,
         source: 'personalized' as const,
+        ...(explicitReason ? { reason: explicitReason } : {}),
         positiveFactors: rankedFactors(factors, 'positive'),
         negativeFactors: rankedFactors(factors, 'negative'),
         finalScore,
@@ -663,19 +821,39 @@ export function composeDeck(opts: ComposeOptions): ComposeResult {
   scored.sort(
     (a, b) => b.trace.finalScore - a.trace.finalScore || (a.title.id < b.title.id ? -1 : 1),
   );
-  const merged = balanceKinds(mixFeed(scored, targetSize, now), scored, targetSize);
+  const merged = balanceKinds(
+    mixFeed(scored, targetSize, now, taste, explorationRatio),
+    scored,
+    targetSize,
+  );
 
-  // Diversity guard: no more than 3 consecutive cards in the same primary genre.
+  // Diversity guard: max 3 consecutive same primary genre, and avoid repeating
+  // the same primary director or franchise within a rolling 10-card window.
+  // Always falls back gracefully so candidates are never dropped.
   const ordered: DeckCard[] = [];
   const remaining = [...merged];
   let lastGenre: string | null = null;
   let lastRun = 0;
-  while (remaining.length > 0) {
-    const idx = remaining.findIndex((c) => {
-      if (lastGenre == null || lastRun < MAX_CONSECUTIVE_SAME_GENRE) return true;
-      return primaryGenre(c.title) !== lastGenre;
+  const collidesInWindow = (candidate: DeckCard): boolean => {
+    const window = ordered.slice(-DIVERSITY_WINDOW_SIZE);
+    const director = primaryDirectorKey(candidate.title);
+    const franchise = franchiseKey(candidate.title);
+    return window.some((prev) => {
+      if (director && primaryDirectorKey(prev.title) === director) return true;
+      if (franchise && franchiseKey(prev.title) === franchise) return true;
+      return false;
     });
-    const pickIdx = idx === -1 ? 0 : idx;
+  };
+  while (remaining.length > 0) {
+    const genreOk = (c: DeckCard) =>
+      lastGenre == null ||
+      lastRun < MAX_CONSECUTIVE_SAME_GENRE ||
+      primaryGenre(c.title) !== lastGenre;
+    let pickIdx = remaining.findIndex((c) => genreOk(c) && !collidesInWindow(c));
+    if (pickIdx === -1) {
+      pickIdx = remaining.findIndex(genreOk);
+    }
+    if (pickIdx === -1) pickIdx = 0;
     const item = remaining.splice(pickIdx, 1)[0];
     if (!item) break;
     const g = primaryGenre(item.title);

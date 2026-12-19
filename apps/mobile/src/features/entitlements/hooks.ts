@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 
@@ -16,16 +18,61 @@ import type {
   PromoRedemptionResult,
 } from './types';
 
+// Sunucu cevap verdiyse (429/5xx dahil) cihaz offline değildir; kota aşımı
+// "offline" sayılıp bypass edilmemeli. Sadece gerçek ağ hataları eşleşir.
 function isOfflineLikeError(error: unknown): boolean {
   const candidate = error as { code?: unknown; status?: unknown; message?: unknown } | null;
   const code = typeof candidate?.code === 'string' ? candidate.code.toUpperCase() : '';
   const status = candidate?.status;
+  if (typeof status === 'number' && status >= 400) return false;
   const message = typeof candidate?.message === 'string' ? candidate.message : String(error ?? '');
   return (
-    (typeof status === 'number' && [408, 425, 429, 500, 502, 503, 504].includes(status)) ||
     ['ECONNRESET', 'ECONNREFUSED', 'ENETUNREACH', 'ETIMEDOUT', 'NETWORK_ERROR'].includes(code) ||
-    /offline|network|fetch|connection|timeout|timed out|enotfound/i.test(message)
+    /offline|network request failed|failed to fetch|connection|timeout|timed out|enotfound/i.test(
+      message,
+    )
   );
+}
+
+// Offline oturum günlük sınırı: aksi halde sunucu kotası ağ hatası taklidiyle aşılabilir.
+const OFFLINE_SESSIONS_PER_DAY = 5;
+const OFFLINE_COUNTER_KEY = 'flixy.entitlements.offline_sessions.v1';
+
+async function isDeviceOffline(): Promise<boolean> {
+  try {
+    const state = await NetInfo.fetch();
+    return state.isConnected === false || state.isInternetReachable === false;
+  } catch {
+    return false;
+  }
+}
+
+/** Bugün için offline oturum hakkı varsa sayacı artırıp true döner. */
+async function consumeOfflineSessionAllowance(): Promise<boolean> {
+  const today = new Date().toISOString().slice(0, 10);
+  try {
+    const raw = await AsyncStorage.getItem(OFFLINE_COUNTER_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { day?: string; count?: number }) : null;
+    const count = parsed?.day === today && typeof parsed.count === 'number' ? parsed.count : 0;
+    if (count >= OFFLINE_SESSIONS_PER_DAY) return false;
+    await AsyncStorage.setItem(
+      OFFLINE_COUNTER_KEY,
+      JSON.stringify({ day: today, count: count + 1 }),
+    );
+  } catch {
+    // Depolama okunamıyorsa kullanıcıyı engelleme.
+  }
+  return true;
+}
+
+// Fallback (ağ hatası + cache yok) free snapshot'ı taze sayılmasın ve kendini toparlasın.
+const fallbackSnapshots = new WeakSet<object>();
+const FALLBACK_RETRY_MS = 15_000;
+
+function makeFallbackSnapshot(): EntitlementSnapshot {
+  const snapshot = { ...SAFE_FREE_SNAPSHOT };
+  fallbackSnapshots.add(snapshot);
+  return snapshot;
 }
 
 function parseSnapshot(value: unknown): EntitlementSnapshot {
@@ -63,10 +110,15 @@ export function useEntitlements() {
         // offline refetch. Returning SAFE_FREE_SNAPSHOT here would poison both
         // caches and demote paying users client-side until the next success.
         if (qc.getQueryData<EntitlementSnapshot>(queryKey)) throw error;
-        return SAFE_FREE_SNAPSHOT;
+        // Ödeme yapan kullanıcı ilk açılışta free görünmesin: fallback hemen stale olur
+        // ve periyodik olarak yeniden denenir.
+        return makeFallbackSnapshot();
       }
     },
-    staleTime: 5 * 60_000,
+    staleTime: (query) =>
+      query.state.data && fallbackSnapshots.has(query.state.data) ? 0 : 5 * 60_000,
+    refetchInterval: (query) =>
+      query.state.data && fallbackSnapshots.has(query.state.data) ? FALLBACK_RETRY_MS : false,
   });
 }
 
@@ -84,7 +136,13 @@ export function useStartDiscoverySession() {
       anonymousDeviceId?: string;
     }): Promise<DiscoverySessionResult> => {
       events.discoverySessionStartRequested(mode);
-      if (!isSupabaseConfigured || !auth?.user) {
+      // A cold open can ask for a session before auth has loaded; wait for the
+      // stored one instead of wrongly treating the user as signed out.
+      let user: unknown = auth?.user ?? null;
+      if (isSupabaseConfigured && !auth) {
+        user = (await supabase.auth.getSession()).data.session?.user ?? null;
+      }
+      if (!isSupabaseConfigured || !user) {
         const now = new Date();
         const periodEnd = new Date(
           Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
@@ -92,6 +150,8 @@ export function useStartDiscoverySession() {
         return {
           ...SAFE_FREE_SNAPSHOT,
           allowed: true,
+          // No server row exists for this id, so swipes must not reference it.
+          offline: true,
           session_id: Crypto.randomUUID(),
           cards_limit: auth?.isAnonymous ? 8 : 12,
           remaining_sessions: null,
@@ -111,6 +171,8 @@ export function useStartDiscoverySession() {
         return result;
       } catch (error) {
         if (!isOfflineLikeError(error)) throw error;
+        // Gerçekten offline değilsek ya da günlük hak bittiyse sunucu hatasını yansıt.
+        if (!(await isDeviceOffline()) || !(await consumeOfflineSessionAllowance())) throw error;
         const snapshot = entitlements.data ?? SAFE_FREE_SNAPSHOT;
         const now = new Date();
         const periodEnd = new Date(

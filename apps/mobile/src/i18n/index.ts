@@ -4,22 +4,42 @@ import { initReactI18next } from 'react-i18next';
 
 import { setTmdbLanguage } from '../lib/tmdb';
 
-import bg from './locales/bg.json';
-import de from './locales/de.json';
 import en from './locales/en.json';
-import es from './locales/es.json';
-import fr from './locales/fr.json';
-import ptBR from './locales/pt-BR.json';
-import tr from './locales/tr.json';
 
-const resources = {
-  en: { translation: en },
-  tr: { translation: tr },
-  bg: { translation: bg },
-  de: { translation: de },
-  es: { translation: es },
-  fr: { translation: fr },
-  'pt-BR': { translation: ptBR },
+type Bundle = Record<string, unknown>;
+
+// I18N-29 / LITE-08: yalnizca en (fallback) ve aktif dil acilista parse edilir.
+// Diger diller dil degisince tembel yuklenir. Statik require haritasi Metro ve
+// web build'de calisir (dynamic import / import.meta gerektirmez); Metro bir
+// modulun fabrikasini require cagrilana kadar calistirmaz.
+const LOADERS: Record<string, () => Bundle> = {
+  tr: () => require('./locales/tr.json') as Bundle,
+  bg: () => require('./locales/bg.json') as Bundle,
+  de: () => require('./locales/de.json') as Bundle,
+  es: () => require('./locales/es.json') as Bundle,
+  fr: () => require('./locales/fr.json') as Bundle,
+  'pt-BR': () => require('./locales/pt-BR.json') as Bundle,
+};
+
+/** Bir dilin paketini senkron yukler; bilinmeyen dil (or. 'pt', 'en-US') icin bos paket. */
+export function loadLocaleBundle(lng: string): Bundle {
+  if (lng === 'en') return en as Bundle;
+  const load = LOADERS[lng];
+  return load ? load() : {};
+}
+
+// i18next backend: changeLanguage, paket store'a girmeden cozulmez; bu yuzden
+// ekran yeni dille ilk renderda dogru metni gosterir (ingilizce flash'i yok).
+const lazyBackend = {
+  type: 'backend' as const,
+  init() {},
+  read(lng: string, _ns: string, cb: (err: Error | null, data?: Bundle | false) => void) {
+    try {
+      cb(null, loadLocaleBundle(lng));
+    } catch (e) {
+      cb(e instanceof Error ? e : new Error(String(e)), false);
+    }
+  },
 };
 
 // Languages users can actually pick today. Translations for the rest are
@@ -47,13 +67,25 @@ function detectInitialLanguage(): string {
 
 const initialLanguage = detectInitialLanguage();
 
-void i18n.use(initReactI18next).init({
-  resources,
-  lng: initialLanguage,
-  fallbackLng: 'en',
-  interpolation: { escapeValue: false },
-  compatibilityJSON: 'v3',
-});
+// Acilis dili senkron yuklenir (ilk render'da dil flash'i olmasin).
+const resources: Record<string, { translation: Bundle }> = {
+  en: { translation: en as Bundle },
+};
+if (initialLanguage !== 'en') {
+  resources[initialLanguage] = { translation: loadLocaleBundle(initialLanguage) };
+}
+
+void i18n
+  .use(lazyBackend)
+  .use(initReactI18next)
+  .init({
+    resources,
+    partialBundledLanguages: true,
+    lng: initialLanguage,
+    fallbackLng: 'en',
+    interpolation: { escapeValue: false },
+    compatibilityJSON: 'v3',
+  });
 
 // Keep TMDB content (titles, overviews for both movies and series) localized to
 // the active app language, and re-localize whenever the user switches it.

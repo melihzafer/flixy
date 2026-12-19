@@ -1,3 +1,4 @@
+// AUTO-GENERATED: packages/catalogue-ingest/src kaynagindan `pnpm sync:catalogue` ile uretilir. Elle duzenleme.
 // OMDb enrichment pass. Runs *after* the TMDB ingester has populated
 // public.titles. Selects titles whose external_ids contain an imdb_id
 // and whose omdb_enriched_at is older than the configured staleness

@@ -1,7 +1,19 @@
 # New user — sign up, complete onboarding, first cold-start swipe.
 # Maps to FSD § 15 New User journey.
+#
+# SAFETY: this flow creates a REAL account (qa+<timestamp>@flixy.app) on whatever
+# backend the installed build points at. Run it ONLY against a dedicated
+# staging / test Supabase project and pass the guard explicitly:
+#   maestro test -e FLIXY_TEST_ENV=staging apps/mobile/e2e/new-user.yaml
+# Without the flag (or with any other value) the flow aborts before sign-up.
+# Test users are not removed by the flow; clean them up in the test project with a
+# nightly job, e.g. delete from auth.users where email like 'qa+%@flixy.app'
+# and created_at < now() - interval '1 day'.
 appId: app.flixy.mobile
 ---
+- assertTrue:
+    condition: ${FLIXY_TEST_ENV == 'staging'}
+    label: "Refusing to sign up a QA account: pass -e FLIXY_TEST_ENV=staging against a test backend"
 - launchApp:
     clearState: true
 - assertVisible: "Flixy"

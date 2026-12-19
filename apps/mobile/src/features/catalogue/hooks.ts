@@ -7,8 +7,8 @@ import { logger } from '../../lib/logger';
 import {
   discoverTmdbTitles,
   fetchTmdbTitle,
-  fetchTmdbTitlesByIds,
-  getTmdbLanguage,
+  fetchTmdbTitlesByIdsDetailed,
+  useTmdbLanguage,
   uuidToTmdbId,
 } from '../../lib/tmdb';
 
@@ -54,7 +54,7 @@ function makeDiagnostics(input: {
   afterServiceFilterCount?: number | null;
   fallbackReason?: CatalogueFallbackReason | null;
   isFallback?: boolean;
-  limit?: number;
+  limit?: number | undefined;
 }): CatalogueDiagnostics {
   const candidateCount = input.titles.length;
   const emptyReason = candidateCount === 0 ? (input.fallbackReason ?? 'filtered_empty') : null;
@@ -159,8 +159,9 @@ const COUNTRY_LANGUAGE_MAP: Record<string, string> = {
 };
 
 export function useTitle(id: string | null | undefined) {
-  return useQuery({
-    queryKey: ['title', TITLE_QUERY_CACHE_VERSION_KEY, getTmdbLanguage(), id],
+  const language = useTmdbLanguage();
+  return useQuery<Title | null>({
+    queryKey: ['title', TITLE_QUERY_CACHE_VERSION_KEY, language, id],
     enabled: !!id,
     // Only reuse previous data across a language change of the SAME title
     // (key index 3 is the id). Blanket keepPreviousData would briefly render
@@ -170,15 +171,16 @@ export function useTitle(id: string | null | undefined) {
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[3] === id ? previousData : undefined,
     staleTime: 1000 * 60 * 60 * 24, // 24 hours
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!id) return null;
       const tmdbInfo = uuidToTmdbId(id);
       if (!tmdbInfo) {
         return fallbackTitleById(id);
       }
       try {
-        return await fetchTmdbTitle(tmdbInfo.tmdbId, tmdbInfo.type);
+        return await fetchTmdbTitle(tmdbInfo.tmdbId, tmdbInfo.type, { signal, language });
       } catch (e) {
+        if (signal.aborted) throw e;
         logger.warn('TMDB fetch title failed, trying fallback', { id, error: String(e) });
         const fallback = fallbackTitleById(id);
         if (fallback) return fallback;
@@ -188,86 +190,116 @@ export function useTitle(id: string | null | undefined) {
   });
 }
 
+const FALLBACK_STALE_TIME_MS = 1000 * 30;
+
 export function useTitlesByIds(ids: string[]) {
   const sorted = [...ids].sort();
-  return useQuery({
-    queryKey: [
-      'titles',
-      'byIds',
-      TITLE_QUERY_CACHE_VERSION_KEY,
-      getTmdbLanguage(),
-      sorted.join(','),
-    ],
+  const language = useTmdbLanguage();
+  return useQuery<Title[]>({
+    queryKey: ['titles', 'byIds', TITLE_QUERY_CACHE_VERSION_KEY, language, sorted.join(',')],
     enabled: sorted.length > 0,
     placeholderData: keepPreviousData,
-    staleTime: 1000 * 60 * 60 * 12, // 12 hours
-    queryFn: async () => {
+    // Incomplete results (some ids unresolved) go stale quickly so they refetch soon.
+    staleTime: (query) =>
+      query.state.data && query.state.data.length < sorted.length
+        ? FALLBACK_STALE_TIME_MS
+        : 1000 * 60 * 60 * 12, // 12 hours
+    queryFn: async ({ signal }): Promise<Title[]> => {
+      let liveTitles: Title[] = [];
+      let failedIds: string[] = [];
       try {
-        const liveTitles = await fetchTmdbTitlesByIds(sorted);
-        const byId = new Map(liveTitles.map((title) => [title.id, title]));
-        for (const id of sorted) {
-          if (!byId.has(id)) {
-            const fallback = fallbackTitleById(id);
-            if (fallback) byId.set(id, fallback);
-          }
-        }
-        return sorted.map((id) => byId.get(id)).filter((t): t is Title => t != null);
+        ({ titles: liveTitles, failedIds } = await fetchTmdbTitlesByIdsDetailed(sorted, {
+          signal,
+          language,
+        }));
       } catch (e) {
-        logger.warn('TMDB fetch titles by ids failed, trying fallbacks', {
-          ids: sorted.length,
-          error: String(e),
-        });
-        return sorted.map(fallbackTitleById).filter((t): t is Title => t !== null);
+        if (signal.aborted) throw e;
+        logger.warn('TMDB fetch titles by ids failed', { ids: sorted.length, error: String(e) });
+        failedIds = sorted;
       }
+      // STAB-20: a degraded result (some ids failed with a non-404 error) must not be
+      // cached as success for 12h/7d. Throw so React Query retries; if everything the
+      // fallback catalogue can cover is already in hand we still return it.
+      const byId = new Map(liveTitles.map((title) => [title.id, title]));
+      for (const id of sorted) {
+        if (!byId.has(id)) {
+          const fallback = fallbackTitleById(id);
+          if (fallback) byId.set(id, fallback);
+        }
+      }
+      const unresolvedFailed = failedIds.filter((id) => !byId.has(id));
+      // Only throw when nothing resolved at all; a single bad id must not blank the
+      // whole list. Partial results are returned and expire fast via staleTime.
+      if (unresolvedFailed.length > 0 && byId.size === 0) {
+        // status 503 => shouldRetryQuery treats it as transient and retries.
+        throw Object.assign(
+          new Error(`TMDB details unavailable for ${unresolvedFailed.length} title(s)`),
+          { status: 503 },
+        );
+      }
+      return sorted.map((id) => byId.get(id)).filter((t): t is Title => t != null);
     },
   });
 }
 
 export type TitleQueryFilter = {
-  region?: string;
-  serviceIds?: string[];
-  genres?: string[];
-  kinds?: ('movie' | 'tv')[];
-  minYear?: number;
-  maxYear?: number;
+  region?: string | undefined;
+  serviceIds?: string[] | undefined;
+  genres?: string[] | undefined;
+  kinds?: ('movie' | 'tv')[] | undefined;
+  minYear?: number | undefined;
+  maxYear?: number | undefined;
   /** Origin country ISO-3166 alpha-2 filter (e.g. "TR", "US", "KR"). */
-  originCountry?: string;
+  originCountry?: string | undefined;
   /**
    * Vibe genres: a flat OR-list of genres derived from selected vibe presets.
    * Merged into the TMDB `with_genres` OR-match alongside user genre filters.
    */
-  vibeGenres?: string[];
-  limit?: number;
-  page?: number;
+  vibeGenres?: string[] | undefined;
+  limit?: number | undefined;
+  page?: number | undefined;
 };
 
+// Anahtar sırası farklı ama içeriği aynı filtreler aynı cache girdisine düşsün.
+function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : v,
+  );
+}
+
 export function useTitlesQuery(filter: TitleQueryFilter, options: TitlesQueryOptions = {}) {
-  const key = JSON.stringify(filter);
-  return useQuery({
-    queryKey: [
-      'titles',
-      'query',
-      `shape-v${TITLE_QUERY_RESULT_SHAPE_VERSION}`,
-      getTmdbLanguage(),
-      key,
-    ],
+  const key = stableStringify(filter);
+  const language = useTmdbLanguage();
+  return useQuery<TitleQueryResult>({
+    queryKey: ['titles', 'query', `shape-v${TITLE_QUERY_RESULT_SHAPE_VERSION}`, language, key],
     enabled: options.enabled ?? true,
     placeholderData: keepPreviousData,
-    staleTime: 1000 * 60 * 60, // 1 hour
-    queryFn: async () => {
+    // Fallback (degraded) results go stale quickly so they refetch once TMDB is back.
+    staleTime: (query) =>
+      query.state.data?.diagnostics?.isFallback ? FALLBACK_STALE_TIME_MS : 1000 * 60 * 60,
+    queryFn: async ({ signal }): Promise<TitleQueryResult> => {
       try {
-        const titles = await discoverTmdbTitles({
-          region: filter.region,
-          serviceIds: filter.serviceIds,
-          genres: filter.genres,
-          kinds: filter.kinds,
-          minYear: filter.minYear,
-          maxYear: filter.maxYear,
-          originCountry: filter.originCountry,
-          vibeGenres: filter.vibeGenres,
-          limit: filter.limit,
-          page: filter.page,
-        });
+        const titles = await discoverTmdbTitles(
+          {
+            region: filter.region,
+            serviceIds: filter.serviceIds,
+            genres: filter.genres,
+            kinds: filter.kinds,
+            minYear: filter.minYear,
+            maxYear: filter.maxYear,
+            originCountry: filter.originCountry,
+            vibeGenres: filter.vibeGenres,
+            limit: filter.limit,
+            page: filter.page,
+          },
+          { signal, language },
+        );
 
         if (titles.length === 0) {
           const fallbackTitles = applyFallbackFilter(filter);
@@ -286,6 +318,7 @@ export function useTitlesQuery(filter: TitleQueryFilter, options: TitlesQueryOpt
           isFallback: false,
         });
       } catch (e) {
+        if (signal.aborted) throw e;
         logger.warn('TMDB discover failed, trying fallback', { filter: key, error: String(e) });
         const fallbackTitles = applyFallbackFilter(filter);
         return withDiagnostics(fallbackTitles, filter, {

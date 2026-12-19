@@ -3,6 +3,7 @@ jest.mock('../../../lib/logger', () => ({
 }));
 
 jest.mock('../../../lib/supabase', () => ({
+  supabaseProjectUrl: 'https://proj.supabase.co',
   supabase: {
     auth: {
       exchangeCodeForSession: jest.fn(),
@@ -19,6 +20,21 @@ import {
   parseOAuthCallbackUrl,
   resetOAuthCallbackDedupeForTests,
 } from '../oauthCallback';
+
+function makeJwt(payload: Record<string, unknown>) {
+  const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  return `${enc({ alg: 'HS256' })}.${enc(payload)}.sig`;
+}
+const GOOD_TOKEN = makeJwt({
+  iss: 'https://proj.supabase.co/auth/v1',
+  sub: 'user-1',
+  exp: Math.floor(Date.now() / 1000) + 3600,
+});
+const FOREIGN_TOKEN = makeJwt({
+  iss: 'https://evil.supabase.co/auth/v1',
+  sub: 'attacker',
+  exp: Math.floor(Date.now() / 1000) + 3600,
+});
 
 const authMock = supabase.auth as jest.Mocked<typeof supabase.auth>;
 const loggerMock = logger as jest.Mocked<typeof logger>;
@@ -159,15 +175,25 @@ describe('completeOAuthCallbackUrl', () => {
 
     await expect(
       completeOAuthCallbackUrl(
-        'flixy:///#access_token=access-token&refresh_token=refresh-token',
+        `flixy:///#access_token=${GOOD_TOKEN}&refresh_token=refresh-token`,
         'deep_link',
       ),
     ).resolves.toEqual({ handled: true, flow: 'fragment' });
 
     expect(authMock.setSession).toHaveBeenCalledWith({
-      access_token: 'access-token',
+      access_token: GOOD_TOKEN,
       refresh_token: 'refresh-token',
     });
+  });
+
+  it('rejects implicit tokens not minted by this project (session fixation guard)', async () => {
+    await expect(
+      completeOAuthCallbackUrl(
+        `flixy:///#access_token=${FOREIGN_TOKEN}&refresh_token=refresh-token`,
+        'deep_link',
+      ),
+    ).rejects.toThrow();
+    expect(authMock.setSession).not.toHaveBeenCalled();
   });
 
   it('rejects OAuth error callbacks and does not start a session', async () => {
@@ -221,11 +247,11 @@ describe('completeOAuthCallbackUrl', () => {
     await expect(
       Promise.all([
         completeOAuthCallbackUrl(
-          'flixy:///#access_token=access-token&refresh_token=refresh-token',
+          `flixy:///#access_token=${GOOD_TOKEN}&refresh_token=refresh-token`,
           'deep_link',
         ),
         completeOAuthCallbackUrl(
-          'flixy:///#access_token=access-token&refresh_token=refresh-token',
+          `flixy:///#access_token=${GOOD_TOKEN}&refresh_token=refresh-token`,
           'web_browser',
         ),
       ]),
@@ -241,5 +267,13 @@ describe('completeOAuthCallbackUrl', () => {
         access_token: expect.any(String),
       }),
     );
+  });
+});
+
+describe('oauth callback host allowlist', () => {
+  it('rejects arbitrary vercel.app hosts (session fixation)', () => {
+    expect(
+      parseOAuthCallbackUrl('https://evil.vercel.app/auth/callback#access_token=a&refresh_token=b'),
+    ).toBeNull();
   });
 });

@@ -1,11 +1,12 @@
 import { Smartphone, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePwaInstallPrompt } from '../hooks/usePwaInstallPrompt';
 import { colors, fonts, radii, spacing } from '../theme/tokens';
 import { Text } from './Text';
+import { WebModal } from './WebModal';
 
 /**
  * Web-only "Add to Home Screen" prompt. Renders nothing on the native APK
@@ -15,7 +16,7 @@ import { Text } from './Text';
 export function PwaInstallModal() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { visible, platform, install, dismiss } = usePwaInstallPrompt();
+  const { visible, platform, install, dismiss, close } = usePwaInstallPrompt();
 
   if (Platform.OS !== 'web' || !platform) return null;
 
@@ -30,11 +31,12 @@ export function PwaInstallModal() {
     : [];
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss}>
-      <Pressable style={styles.backdrop} onPress={dismiss}>
-        <Pressable
+    <WebModal visible={visible} transparent animationType="slide" onRequestClose={close}>
+      {/* Backdrop yalnızca görsel olarak kapatır; bekleme süresi (cooldown) sadece X / Daha sonra ile başlar. */}
+      <Pressable accessible={false} style={styles.backdrop} onPress={close}>
+        <View
           style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing[6]) }]}
-          onPress={(e) => e.stopPropagation()}
+          onStartShouldSetResponder={() => true}
         >
           <View style={styles.handleBar} />
 
@@ -84,20 +86,18 @@ export function PwaInstallModal() {
               </Text>
             </Pressable>
 
-            {isIos ? null : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('pwaInstall.laterCta')}
-                onPress={dismiss}
-                style={({ pressed }) => [styles.secondaryAction, pressed && styles.actionPressed]}
-              >
-                <Text style={styles.secondaryActionText}>{t('pwaInstall.laterCta')}</Text>
-              </Pressable>
-            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('pwaInstall.laterCta')}
+              onPress={dismiss}
+              style={({ pressed }) => [styles.secondaryAction, pressed && styles.actionPressed]}
+            >
+              <Text style={styles.secondaryActionText}>{t('pwaInstall.laterCta')}</Text>
+            </Pressable>
           </View>
-        </Pressable>
+        </View>
       </Pressable>
-    </Modal>
+    </WebModal>
   );
 }
 
@@ -125,11 +125,11 @@ const styles = StyleSheet.create({
   },
   closeButton: {
     position: 'absolute',
-    top: spacing[4],
-    right: spacing[4],
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    top: spacing[2],
+    right: spacing[2],
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: 'rgba(245,245,240,0.06)',
     alignItems: 'center',
     justifyContent: 'center',

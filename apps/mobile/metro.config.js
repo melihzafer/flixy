@@ -1,5 +1,4 @@
 const { getDefaultConfig } = require('expo/metro-config');
-const { withNativeWind } = require('nativewind/metro');
 const path = require('node:path');
 
 const projectRoot = __dirname;
@@ -12,7 +11,7 @@ const config = getDefaultConfig(projectRoot);
 // leaving `import.meta.env` in a non-module script and aborting hydration
 // before any Pressable receives an event. Use each package's CommonJS `main`
 // entry for the web bundle; native resolution keeps Expo's defaults.
-config.resolver.unstable_enablePackageExports = false;
+// Native keeps Expo's default (package exports ON); only web opts out, below.
 
 // pnpm symlinks: react-native-youtube-iframe's .web.js variant requires
 // react-native-web-webview as an optional peer dependency. Keep Expo's default
@@ -37,8 +36,10 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       // fall through to Metro's resolver for unknown subpaths
     }
   }
-  if (defaultResolveRequest) return defaultResolveRequest(context, moduleName, platform);
-  return context.resolveRequest(context, moduleName, platform);
+  // Web: package-exports kapalı (CJS `main`) — import.meta kaçağını önler.
+  const ctx = platform === 'web' ? { ...context, unstable_enablePackageExports: false } : context;
+  if (defaultResolveRequest) return defaultResolveRequest(ctx, moduleName, platform);
+  return ctx.resolveRequest(ctx, moduleName, platform);
 };
 
-module.exports = withNativeWind(config, { input: './src/theme/global.css' });
+module.exports = config;

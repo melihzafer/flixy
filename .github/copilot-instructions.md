@@ -58,7 +58,7 @@ pnpm exec supabase db push --linked
 - Feature flags must go through `isFeatureEnabled(featureFlags.*)` and the real PostHog path; do not approximate rollout behavior with local hardcoded switches.
 - Onboarding preferences store lowercase snake_case service and genre IDs, not display labels. Normalize legacy labels before filtering deck/catalogue results.
 - Fallback catalogue diagnostics are for logging/telemetry, not UI copy. Search/detail/deck degraded states should use user-facing recovery copy, not developer language like "fallback" or "catalogue diagnostics".
-- Design source of truth is `DESIGN.md` plus `apps\mobile\src\theme\tokens.ts`; mirror token changes in `apps\mobile\tailwind.config.js`. The product UI is dark, cinematic, poster-first, low-glare, with orange primary CTAs and semantic swipe colors.
+- Design source of truth is `DESIGN.md` plus `apps\mobile\src\theme\tokens.ts`. The product UI is dark, cinematic, poster-first, low-glare, with orange primary CTAs and semantic swipe colors.
 - Reuse existing mobile primitives: `AppHeader` for main tab headers, `ActionButton` for deck/detail swipe actions, `AuthSheet` primitives plus shared `Input`/`SocialButton` for auth screens, and compact `ListRow`/`Chip` for settings/profile surfaces.
 - Use `lucide-react-native` for UI icons instead of emoji/glyph text or a new icon library.
 - On Android, `Pressable` with `accessibilityRole="button"` may not honor row flex layout on children. Put row layout on an inner `View` and keep `Pressable` as the touch shell.

@@ -1,13 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { MoodPreset, PassedTitleProfile, TasteSignal, Title, VibePreset } from '@flixy/shared';
+import type {
+  DeckCardReason,
+  MoodPreset,
+  PassedTitleProfile,
+  TasteSignal,
+  Title,
+  TitleEngagementStat,
+  VibePreset,
+} from '@flixy/shared';
 import {
   type ComposeOptions,
   type ComposeResult,
   buildWatchlistTasteSignal,
   composeDeck,
   moodToFilter,
+  reactionFromRating,
   vibesToGenres,
   withColdStartPrior,
 } from '@flixy/shared';
@@ -16,7 +25,12 @@ import { normalizeGenreId, normalizeServiceId } from '../../lib/fallbackCatalogu
 import { localDb } from '../../lib/localDb';
 import { logger } from '../../lib/logger';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
-import { discoverTmdbTitles, fetchTmdbTitlesByIds } from '../../lib/tmdb';
+import {
+  discoverTmdbTitles,
+  fetchTmdbTitlesByIds,
+  fetchTmdbTitlesByIdsDetailed,
+  useTmdbLanguage,
+} from '../../lib/tmdb';
 import { useSession } from '../auth/useSession';
 import {
   type CatalogueDiagnostics,
@@ -34,16 +48,91 @@ import { useDeckFilters } from './filterStore';
 
 export type RecommendationItem = {
   titleId: string;
-  type: 'vector' | 'collab' | 'community';
+  type: 'vector' | 'collab' | 'community' | 'cooccurrence';
   score: number;
+  seedTitleId?: string;
 };
 
-export function useDeckRecommendations() {
-  const { data: session } = useSession();
-  const userId = session?.user?.id ?? null;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function useLovedSeeds(userId: string | null) {
+  return useQuery({
+    queryKey: ['deck_loved_seeds', userId],
+    enabled: !!userId,
+    staleTime: 1000 * 60 * 5,
+    queryFn: async ({
+      signal,
+    }): Promise<{ seedIds: string[]; titleNames: Record<string, string> }> => {
+      if (!userId) return { seedIds: [], titleNames: {} };
+      try {
+        const watchlist = await watchlistStore.getWatchlist(userId);
+        const seeds = watchlist
+          .filter((item) => {
+            if (item.rating != null) return item.rating >= 8;
+            return item.reaction === 'loved' || item.priority === 'top';
+          })
+          .slice(0, 10);
+        const seedIds = seeds.map((item) => String(item.title_id));
+        if (seedIds.length === 0) return { seedIds: [], titleNames: {} };
+        const titles = await fetchTmdbTitlesByIds(seedIds, { signal });
+        const titleNames: Record<string, string> = {};
+        for (const title of titles) {
+          titleNames[title.id] = title.title;
+        }
+        return { seedIds: seedIds.filter((id) => UUID_REGEX.test(id)), titleNames };
+      } catch (e) {
+        logger.warn('Failed to load loved seed titles for deck reasons', { error: String(e) });
+        return { seedIds: [], titleNames: {} };
+      }
+    },
+  });
+}
+
+function useEngagementStats(candidateIds: readonly string[]) {
+  const validIds = useMemo(
+    () => candidateIds.filter((id) => UUID_REGEX.test(id)).slice(0, 100),
+    [candidateIds],
+  );
+  const key = useMemo(() => validIds.slice().sort().join(','), [validIds]);
 
   return useQuery({
-    queryKey: ['deck_recommendations', userId],
+    queryKey: ['deck_engagement_stats', key],
+    enabled: isSupabaseConfigured && validIds.length > 0,
+    staleTime: 1000 * 60 * 10,
+    queryFn: async (): Promise<Record<string, TitleEngagementStat>> => {
+      const stats: Record<string, TitleEngagementStat> = {};
+      try {
+        const { data, error } = await supabase.rpc('get_title_engagement_stats', {
+          p_title_ids: validIds,
+        });
+        if (error) {
+          logger.warn('Supabase get_title_engagement_stats rpc failed', { error });
+          return stats;
+        }
+        if (Array.isArray(data)) {
+          for (const row of data) {
+            const id = String(row.title_id);
+            stats[id] = {
+              impressions: Number(row.impressions ?? 0),
+              wilsonScore: Number(row.wilson_score ?? 0),
+            };
+          }
+        }
+      } catch (e) {
+        logger.warn('Failed to fetch title engagement stats', { error: String(e) });
+      }
+      return stats;
+    },
+  });
+}
+
+export function useDeckRecommendations(seedIds: readonly string[] = []) {
+  const { data: session } = useSession();
+  const userId = session?.user?.id ?? null;
+  const seedKey = useMemo(() => seedIds.slice().sort().join(','), [seedIds]);
+
+  return useQuery({
+    queryKey: ['deck_recommendations', userId, seedKey],
     enabled: isSupabaseConfigured && !!userId,
     queryFn: async (): Promise<RecommendationItem[]> => {
       if (!userId) return [];
@@ -62,7 +151,7 @@ export function useDeckRecommendations() {
 
         const { data: communityData, error: communityError } = await supabase.rpc(
           'get_top_favorite_cards',
-          { p_user_id: userId, p_limit: 15 },
+          { p_limit: 15 },
         );
 
         const recommendationsMap = new Map<string, RecommendationItem>();
@@ -127,6 +216,36 @@ export function useDeckRecommendations() {
           logger.warn('Supabase get_top_favorite_cards rpc failed', {
             error: communityError,
           });
+        }
+
+        if (seedIds.length > 0) {
+          const { data: coocData, error: coocError } = await supabase.rpc(
+            'get_cooccurrence_recommendations',
+            { p_seed_ids: seedIds, p_limit: 15 },
+          );
+          if (!coocError && Array.isArray(coocData)) {
+            for (const row of coocData) {
+              const id = String(row.title_id);
+              const seedId = row.seed_title_id ? String(row.seed_title_id) : undefined;
+              const rawScore = Number(row.score ?? 1);
+              const coocScore = Math.min(0.95, 0.35 + rawScore * 0.1);
+              const existing = recommendationsMap.get(id);
+              recommendationsMap.set(id, {
+                titleId: id,
+                type: existing?.type === 'vector' ? 'vector' : 'cooccurrence',
+                score: Math.min(1, Math.max(existing?.score ?? 0, coocScore)),
+                ...(seedId
+                  ? { seedTitleId: seedId }
+                  : existing?.seedTitleId
+                    ? { seedTitleId: existing.seedTitleId }
+                    : {}),
+              });
+            }
+          } else if (coocError) {
+            logger.warn('Supabase get_cooccurrence_recommendations rpc failed', {
+              error: coocError,
+            });
+          }
         }
 
         return Array.from(recommendationsMap.values());
@@ -223,7 +342,43 @@ async function fetchRemoteSwipePages<T>(userId: string, select: string): Promise
   }
 }
 
-async function fetchRemoteSwipeRows(userId: string): Promise<RemoteSwipeRow[]> {
+// Taste + exclusions both read the full remote history at the same moment
+// (every invalidation). Share one in-flight request between them instead of
+// paging the whole history twice (DECK-14 / STAB-22).
+const inflightRemoteSwipes = new Map<string, Promise<RemoteSwipeRow[]>>();
+
+function fetchRemoteSwipeRows(userId: string): Promise<RemoteSwipeRow[]> {
+  const existing = inflightRemoteSwipes.get(userId);
+  if (existing) return existing;
+  const request = fetchRemoteSwipeRowsUncached(userId).finally(() => {
+    inflightRemoteSwipes.delete(userId);
+  });
+  inflightRemoteSwipes.set(userId, request);
+  return request;
+}
+
+/**
+ * Remote history is best-effort ONLY when the device has its own history to
+ * fall back on. A brand-new install / second device with no local swipes that
+ * silently gets [] would re-deal already swiped titles, so surface the error
+ * (the query retries) instead.
+ */
+async function fetchRemoteSwipeRowsOrLocal(
+  userId: string,
+  localCount: number,
+): Promise<RemoteSwipeRow[]> {
+  try {
+    return await fetchRemoteSwipeRows(userId);
+  } catch (error) {
+    if (localCount === 0) throw error;
+    logger.warn('Could not load remote swipe history; using local history only', {
+      error: String(error),
+    });
+    return [];
+  }
+}
+
+async function fetchRemoteSwipeRowsUncached(userId: string): Promise<RemoteSwipeRow[]> {
   if (!isSupabaseConfigured) return [];
   try {
     const data = await fetchRemoteSwipePages<RemoteSwipeRow>(
@@ -248,7 +403,7 @@ async function fetchRemoteSwipeRows(userId: string): Promise<RemoteSwipeRow[]> {
       logger.warn('Could not load remote swipe history', {
         error: String(legacyError ?? error),
       });
-      return [];
+      throw legacyError;
     }
   }
 }
@@ -266,11 +421,11 @@ export function useTasteSignal(): {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['taste_signal', userId],
     enabled: !!userId,
-    queryFn: async (): Promise<TasteSignal> => {
+    queryFn: async ({ signal }): Promise<TasteSignal> => {
       if (!userId) return EMPTY_TASTE;
-      const [localSwipes, remoteSwipes, watchlist, tasteEvents] = await Promise.all([
-        localDb.getSwipes(userId),
-        fetchRemoteSwipeRows(userId),
+      const localSwipes = await localDb.getSwipes(userId);
+      const [remoteSwipes, watchlist, tasteEvents] = await Promise.all([
+        fetchRemoteSwipeRowsOrLocal(userId, localSwipes.length),
         watchlistStore.getWatchlist(userId),
         localDb.getTasteEvents(userId),
       ]);
@@ -297,7 +452,10 @@ export function useTasteSignal(): {
           swipes.set(row.event_id, row);
         }
       }
-      const titles = await fetchTmdbTitlesByIds(watchlist.map((item) => item.title_id));
+      const titles = await fetchTmdbTitlesByIds(
+        watchlist.map((item) => item.title_id),
+        { signal },
+      );
       const titleById = new Map(titles.map((title) => [title.id, title]));
       return buildWatchlistTasteSignal(
         watchlist.flatMap((item) => {
@@ -308,6 +466,9 @@ export function useTasteSignal(): {
               itemId: item.title_id,
               priority: item.priority,
               watchedAt: item.watched_at,
+              reaction: item.reaction,
+              rating: item.rating,
+              crowdRating: title.imdbRating,
               genres: title.genres,
               language: title.language,
               kind: title.kind,
@@ -318,10 +479,10 @@ export function useTasteSignal(): {
           direction: row.direction,
           itemId: row.title_id,
           genres: row.title_snapshot?.genres ?? row.genres ?? [],
-          language: row.title_snapshot?.language,
-          kind: row.title_snapshot?.kind,
+          language: row.title_snapshot?.language ?? null,
+          kind: row.title_snapshot?.kind ?? null,
           occurredAt: row.occurred_at,
-          isUndone: row.is_undone,
+          ...(row.is_undone === undefined ? {} : { isUndone: row.is_undone }),
         })),
         { tasteEvents },
       );
@@ -342,7 +503,9 @@ export function useTasteSignal(): {
   return {
     taste,
     isLoading: !!userId && isLoading,
-    isReady: !userId || (data != null && !isError),
+    // A failed BACKGROUND refetch keeps the previous data (TanStack), so it must
+    // not flip the signal back to not-ready and blank the deck (DECK-05).
+    isReady: !userId || data != null,
     isError,
     refetch,
   };
@@ -361,6 +524,7 @@ export function useDeckExclusions() {
           passedRecently: new Set<string>(),
           shownLast7d: new Set<string>(),
           passedTitleProfiles: [] as PassedTitleProfile[],
+          dislikedTitleProfiles: [] as PassedTitleProfile[],
         };
       }
 
@@ -368,9 +532,9 @@ export function useDeckExclusions() {
       // The watchlist read is NOT best-effort: composing a deck without it is
       // exactly the "my watchlist keeps showing up" bug. Let the query throw
       // and retry instead of silently proceeding with an empty exclusion set.
-      const [localSwipes, remoteSwipes, watchlist, impressions] = await Promise.all([
-        localDb.getSwipes(userId),
-        fetchRemoteSwipeRows(userId),
+      const localSwipes = await localDb.getSwipes(userId);
+      const [remoteSwipes, watchlist, impressions] = await Promise.all([
+        fetchRemoteSwipeRowsOrLocal(userId, localSwipes.length),
         watchlistStore.getWatchlist(userId),
         localDb.getRecentImpressions(userId),
       ]);
@@ -423,6 +587,23 @@ export function useDeckExclusions() {
       for (const row of watchlist) {
         excludeIds.add(String(row.title_id));
       }
+      // Best-effort: metadata only sharpens ranking, it never gates exclusions.
+      const dislikedIds = watchlist
+        .filter((row) =>
+          row.rating != null
+            ? reactionFromRating(row.rating) === 'disliked'
+            : row.reaction === 'disliked',
+        )
+        .map((row) => String(row.title_id));
+      const dislikedTitles = dislikedIds.length
+        ? await fetchTmdbTitlesByIds(dislikedIds).catch(() => [])
+        : [];
+      const dislikedTitleProfiles: PassedTitleProfile[] = dislikedTitles.map((title) => ({
+        id: title.id,
+        genres: title.genres,
+        language: title.language,
+        kind: title.kind,
+      }));
       // Cards the user SAW at the top of the deck but never swiped. These are
       // not excluded — only cooldown-demoted by the composer — so a fresh app
       // open leads with unseen titles instead of replaying yesterday's deck.
@@ -435,6 +616,7 @@ export function useDeckExclusions() {
         passedRecently,
         shownLast7d,
         passedTitleProfiles: Array.from(passedTitleProfiles.values()),
+        dislikedTitleProfiles,
       };
     },
   });
@@ -445,6 +627,7 @@ export function useDeckExclusions() {
       passedRecently: new Set<string>(),
       shownLast7d: new Set<string>(),
       passedTitleProfiles: [],
+      dislikedTitleProfiles: [],
     },
     /** True only when exclusions actually resolved — never compose without them. */
     isReady: !userId || data != null,
@@ -483,7 +666,7 @@ export function useTrailerRecommendations({
     isError: isExclusionsError,
     refetch: refetchExclusions,
   } = useDeckExclusions();
-  const historyReady = !isSessionLoading && isTasteReady && areExclusionsReady && !isTasteError;
+  const historyReady = !isSessionLoading && isTasteReady && areExclusionsReady;
   const [historyTimedOut, setHistoryTimedOut] = useState(false);
   const historyWaitStartedAtRef = useRef<number | null>(null);
 
@@ -503,31 +686,42 @@ export function useTrailerRecommendations({
     return () => clearTimeout(timeoutId);
   }, [historyReady, historyTimedOut]);
 
+  const language = useTmdbLanguage();
   const query = useQuery({
-    queryKey: ['trailers_feed', region],
+    queryKey: ['trailers_feed', language, region],
     enabled: historyReady && !historyTimedOut,
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       withTimeout(
         (async () => {
           // Trailer keys are only present on title details, so this is inherently
           // a two-step feed. Keep the first batch bounded and parallel so the
           // screen gets a usable result quickly without the old 80-request burst.
-          const [page1, page2] = await Promise.all([
-            discoverTmdbTitles({
-              region,
-              kinds: ['movie', 'tv'],
-              limit: TRAILER_DISCOVER_PAGE_LIMIT,
-              page: 1,
-            }),
-            discoverTmdbTitles({
-              region,
-              kinds: ['movie', 'tv'],
-              limit: TRAILER_DISCOVER_PAGE_LIMIT,
-              page: 2,
-            }),
-          ]);
-          const discoverResults = [...page1, ...page2];
-          const fullTitles = await fetchTmdbTitlesByIds(discoverResults.map((title) => title.id));
+          // discoverTmdbTitles now throws when every request fails; one failed page
+          // must not blank the feed, only when both fail do we surface the error.
+          const pages = await Promise.allSettled(
+            [1, 2].map((page) =>
+              discoverTmdbTitles(
+                {
+                  region,
+                  kinds: ['movie', 'tv'],
+                  limit: TRAILER_DISCOVER_PAGE_LIMIT,
+                  page,
+                },
+                { signal, language },
+              ),
+            ),
+          );
+          const rejected = pages.find((p): p is PromiseRejectedResult => p.status === 'rejected');
+          if (rejected && pages.every((p) => p.status === 'rejected')) throw rejected.reason;
+          const discoverResults = pages.flatMap((p) => (p.status === 'fulfilled' ? p.value : []));
+          const { titles: fullTitles, failedIds } = await fetchTmdbTitlesByIdsDetailed(
+            discoverResults.map((title) => title.id),
+            { signal, language },
+          );
+          // Every detail request failed: surface an error (retry state) instead of an empty feed.
+          if (fullTitles.length === 0 && failedIds.length > 0) {
+            throw new Error('Trailer details unavailable.');
+          }
           return fullTitles.filter((title) => Boolean(title.trailerKey));
         })(),
         TRAILER_FEED_TIMEOUT_MS,
@@ -548,6 +742,7 @@ export function useTrailerRecommendations({
       shownLast7d: exclusions.shownLast7d,
       excludeIds,
       passedTitleProfiles: exclusions.passedTitleProfiles,
+      dislikedTitleProfiles: exclusions.dislikedTitleProfiles,
       targetSize: 50,
       userSeed: session?.user?.id ? `${session.user.id}:trailers:${LAUNCH_SEED}` : null,
       forYou: true,
@@ -569,7 +764,10 @@ export function useTrailerRecommendations({
     await Promise.all([query.refetch(), refetchTaste(), refetchExclusions()]);
   }, [query, refetchExclusions, refetchTaste]);
 
-  const isError = historyTimedOut || isTasteError || isExclusionsError || query.isError;
+  // Only history reads with NO data are fatal; a failed background refetch keeps the feed.
+  const isTasteFatal = isTasteError && !isTasteReady;
+  const isExclusionsFatal = isExclusionsError && !areExclusionsReady;
+  const isError = historyTimedOut || isTasteFatal || isExclusionsFatal || query.isError;
 
   return {
     titles: composed?.cards.map((card) => card.title) ?? null,
@@ -579,7 +777,7 @@ export function useTrailerRecommendations({
         isTasteLoading ||
         isExclusionsLoading ||
         query.isLoading ||
-        (!historyReady && !isTasteError && !isExclusionsError)),
+        (!historyReady && !isTasteFatal && !isExclusionsFatal)),
     isError,
     refetch,
   };
@@ -713,6 +911,10 @@ export function useDeck(options: UseDeckOptions = {}) {
   const moodFilter = moodToFilter(options.mood ?? null);
   const forYou = options.forYou === true;
   const [refillPage, setRefillPage] = useState(1);
+  const [varietyBoosted, setVarietyBoosted] = useState(false);
+  const boostVariety = useCallback(() => {
+    setVarietyBoosted(true);
+  }, []);
   const filterServices = useDeckFilters((s) => s.serviceIds);
   const filterGenres = useDeckFilters((s) => s.genres);
   const filterExcludedGenres = useDeckFilters((s) => s.excludedGenres);
@@ -831,7 +1033,12 @@ export function useDeck(options: UseDeckOptions = {}) {
     }),
     [relaxedFilter, refillPage],
   );
-  const relaxedCandidatesQuery = useTitlesQuery(relaxedPagedFilter, { enabled: hasStrictFilters });
+  // Strict filters never fall back to a broader deck (see below), so the relaxed
+  // query/pool/compose would only burn requests and CPU (DECK-15).
+  const useRelaxedDeck = false;
+  const relaxedCandidatesQuery = useTitlesQuery(relaxedPagedFilter, {
+    enabled: useRelaxedDeck && hasStrictFilters,
+  });
 
   const [candidatePool, setCandidatePool] = useState<Title[]>([]);
   const [relaxedCandidatePool, setRelaxedCandidatePool] = useState<Title[]>([]);
@@ -839,13 +1046,35 @@ export function useDeck(options: UseDeckOptions = {}) {
   const appendedPrimaryPagesRef = useRef<Set<string>>(new Set());
   const appendedRelaxedPagesRef = useRef<Set<string>>(new Set());
 
-  // Remote recommendations (three Supabase RPCs) are deliberately NOT part of
+  // Remote recommendations (Supabase RPCs) are deliberately NOT part of
   // the loading gate: the first TMDB page composes and paints immediately,
   // and recommendations merge in as a background enrichment. The screen's
   // append-only card queue makes the late merge invisible to the user.
-  const recoQuery = useDeckRecommendations();
+  const lovedSeedsQuery = useLovedSeeds(userId);
+  const seedIds = lovedSeedsQuery.data?.seedIds ?? [];
+  const seedTitleNames = lovedSeedsQuery.data?.titleNames ?? {};
+  const recoQuery = useDeckRecommendations(seedIds);
   const recoIds = useMemo(() => recoQuery.data?.map((r) => r.titleId) ?? [], [recoQuery.data]);
   const recoTitlesQuery = useTitlesByIds(recoIds);
+
+  const activeCandidateIds = useMemo(() => {
+    const ids = new Set<string>();
+    const pooled = candidatePoolKey === filterKey ? candidatePool : [];
+    const firstPage = candidatesQuery.isPlaceholderData ? [] : (candidatesQuery.data?.titles ?? []);
+    for (const title of pooled.length > 0 ? pooled : firstPage) {
+      ids.add(title.id);
+    }
+    for (const id of recoIds) ids.add(id);
+    return Array.from(ids);
+  }, [
+    candidatePool,
+    candidatePoolKey,
+    candidatesQuery.data,
+    candidatesQuery.isPlaceholderData,
+    filterKey,
+    recoIds,
+  ]);
+  const engagementStatsQuery = useEngagementStats(activeCandidateIds);
 
   const recommendationScores = useMemo(() => {
     const scores: Record<string, number> = {};
@@ -857,6 +1086,24 @@ export function useDeck(options: UseDeckOptions = {}) {
     return scores;
   }, [recoQuery.data]);
 
+  const recommendationReasons = useMemo(() => {
+    const reasons: Record<string, DeckCardReason> = {};
+    if (recoQuery.data) {
+      for (const item of recoQuery.data) {
+        if (item.seedTitleId) {
+          const seedTitle = seedTitleNames[item.seedTitleId];
+          reasons[item.titleId] = {
+            kind: item.type === 'vector' ? 'because_loved' : 'cooccurrence',
+            ...(seedTitle ? { seedTitle: seedTitle.slice(0, 120) } : {}),
+          };
+        } else if (item.type === 'cooccurrence') {
+          reasons[item.titleId] = { kind: 'cooccurrence' };
+        }
+      }
+    }
+    return reasons;
+  }, [recoQuery.data, seedTitleNames]);
+
   const composeOpts: Omit<ComposeOptions, 'candidates'> = useMemo(
     () => ({
       taste,
@@ -865,8 +1112,12 @@ export function useDeck(options: UseDeckOptions = {}) {
       shownLast7d: exclusions.shownLast7d,
       excludeIds: exclusions.excludeIds,
       passedTitleProfiles: exclusions.passedTitleProfiles,
+      dislikedTitleProfiles: exclusions.dislikedTitleProfiles,
       targetSize: 50,
       recommendationScores,
+      recommendationReasons,
+      engagementStats: engagementStatsQuery.data ?? null,
+      explorationRatio: varietyBoosted ? 0.3 : 0.15,
       userSeed: userId ? `${userId}:${LAUNCH_SEED}` : null,
       vibes: forYou ? null : (options.vibes ?? null),
       preferredCountries: forYou ? null : options.country ? [options.country] : null,
@@ -877,6 +1128,9 @@ export function useDeck(options: UseDeckOptions = {}) {
       policy.serviceIds,
       exclusions,
       recommendationScores,
+      recommendationReasons,
+      engagementStatsQuery.data,
+      varietyBoosted,
       userId,
       forYou,
       options.vibes,
@@ -893,7 +1147,11 @@ export function useDeck(options: UseDeckOptions = {}) {
   const primaryDeck = useMemo(() => {
     if (!canCompose) return null;
     const pooledCandidates = candidatePoolKey === filterKey ? candidatePool : [];
-    const firstPageCandidates = candidatesQuery.data?.titles ?? [];
+    // keepPreviousData hands back the PREVIOUS filter's page while the new one
+    // loads; composing from it would deal wrong-filter cards (DECK-16).
+    const firstPageCandidates = candidatesQuery.isPlaceholderData
+      ? []
+      : (candidatesQuery.data?.titles ?? []);
     if (pooledCandidates.length === 0 && firstPageCandidates.length === 0) return null;
     let candidates = pooledCandidates.length > 0 ? pooledCandidates : firstPageCandidates;
 
@@ -942,6 +1200,7 @@ export function useDeck(options: UseDeckOptions = {}) {
     candidatePool,
     candidatePoolKey,
     candidatesQuery.data,
+    candidatesQuery.isPlaceholderData,
     filterKey,
     recoTitlesQuery.data,
     composeOpts,
@@ -952,7 +1211,7 @@ export function useDeck(options: UseDeckOptions = {}) {
   ]);
 
   const relaxedDeck = useMemo(() => {
-    if (!canCompose) return null;
+    if (!useRelaxedDeck || !canCompose) return null;
     const pooledCandidates = candidatePoolKey === filterKey ? relaxedCandidatePool : [];
     const firstPageCandidates = relaxedCandidatesQuery.data?.titles ?? [];
     if (pooledCandidates.length === 0 && firstPageCandidates.length === 0) return null;
@@ -1006,8 +1265,6 @@ export function useDeck(options: UseDeckOptions = {}) {
   // A strict filter must never silently fall back to a broader deck. Showing
   // an honest empty state is the only safe result when no eligible title
   // exists; users can deliberately broaden/reset from that state.
-  const useRelaxedDeck = false;
-
   const deck = useRelaxedDeck ? relaxedDeck : primaryDeck;
   const activeCatalogueDiagnostics = useRelaxedDeck
     ? relaxedCandidatesQuery.data?.diagnostics
@@ -1044,12 +1301,19 @@ export function useDeck(options: UseDeckOptions = {}) {
 
   useEffect(() => {
     const page = candidatesQuery.data;
-    if (!page || candidatePoolKey !== filterKey) return;
+    // Placeholder data belongs to the previous filter/page; never pool it.
+    if (!page || candidatesQuery.isPlaceholderData || candidatePoolKey !== filterKey) return;
     const pageKey = `${filterKey}:primary:${refillPage}`;
     if (appendedPrimaryPagesRef.current.has(pageKey)) return;
     appendedPrimaryPagesRef.current.add(pageKey);
     setCandidatePool((prev) => appendUniqueTitles(prev, page.titles));
-  }, [candidatePoolKey, candidatesQuery.data, filterKey, refillPage]);
+  }, [
+    candidatePoolKey,
+    candidatesQuery.data,
+    candidatesQuery.isPlaceholderData,
+    filterKey,
+    refillPage,
+  ]);
 
   useEffect(() => {
     const page = relaxedCandidatesQuery.data;
@@ -1100,11 +1364,11 @@ export function useDeck(options: UseDeckOptions = {}) {
     setRefillPage(1);
     await Promise.all([
       candidatesQuery.refetch(),
-      relaxedCandidatesQuery.refetch(),
+      useRelaxedDeck && hasStrictFilters ? relaxedCandidatesQuery.refetch() : null,
       refetchTaste(),
       refetchExclusions(),
     ]);
-  }, [candidatesQuery, refetchExclusions, refetchTaste, relaxedCandidatesQuery]);
+  }, [candidatesQuery, hasStrictFilters, refetchExclusions, refetchTaste, relaxedCandidatesQuery]);
 
   const hardExcludedIds = useMemo(
     () => new Set(Object.keys(deck?.diagnostics.exclusions ?? {})),
@@ -1140,8 +1404,15 @@ export function useDeck(options: UseDeckOptions = {}) {
         relaxedCandidatesQuery.isLoading),
     // A failed exclusions read is a deck-level error: composing without it
     // would show the user their own watchlist and repeats.
-    isError: candidatesQuery.isError || isExclusionsError || isTasteError,
+    // Only a history read with NO data is deck-level fatal; a failed background
+    // refetch (every swipe invalidates both) keeps the cards on screen (DECK-05).
+    isError:
+      candidatesQuery.isError ||
+      (isExclusionsError && !areExclusionsReady) ||
+      (isTasteError && !isTasteReady),
     error: candidatesQuery.error,
+    varietyBoosted,
+    boostVariety,
     refetch,
   };
 }

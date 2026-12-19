@@ -1,5 +1,7 @@
 import { Stack } from 'expo-router';
 
+import { colors } from '../../src/theme/tokens';
+
 /**
  * (app) — root for the authenticated app shell.
  *
@@ -17,7 +19,7 @@ export default function AppLayout() {
       screenOptions={{
         headerShown: false,
         animation: 'slide_from_right',
-        contentStyle: { backgroundColor: '#0A0A0B' },
+        contentStyle: { backgroundColor: colors.bg },
       }}
     />
   );

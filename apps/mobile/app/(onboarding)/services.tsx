@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { ArrowRight, Check } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { Pressable, ScrollView, View } from 'react-native';
 
 import { Screen } from '../../src/components/Screen';
 import { Text } from '../../src/components/Text';
@@ -29,11 +30,7 @@ function Dots({ current, total }: { current: number; total: number }) {
             borderRadius: 2,
             flex: 1,
             backgroundColor:
-              i < current
-                ? colors.accent
-                : i === current
-                  ? 'rgba(255,77,28,0.5)'
-                  : 'rgba(255,255,255,0.1)',
+              i < current ? colors.accent : i === current ? colors.accentBorder : colors.border2,
           }}
         />
       ))}
@@ -42,8 +39,15 @@ function Dots({ current, total }: { current: number; total: number }) {
 }
 
 export default function ServicesStep() {
-  const { data: profile, isLoading: isProfileLoading } = useProfile();
-  const region = profile?.region;
+  const { t } = useTranslation();
+  const {
+    data: profile,
+    isLoading: isProfileLoading,
+    isError: isProfileError,
+    refetch: refetchProfile,
+  } = useProfile();
+  // Profil yuklendiyse ama bolge yoksa varsayilan US ile devam et (sonsuz yukleme olmasin).
+  const region = profile?.region ?? (isProfileLoading || isProfileError ? undefined : 'US');
   const { data: services } = useStreamingServices(region);
   const update = useUpdatePreferences();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -63,13 +67,21 @@ export default function ServicesStep() {
     );
   };
 
+  // "Yayin servisim yok": bos secimle devam et.
+  const onSkipServices = () => {
+    update.mutate(
+      { selected_services: [] },
+      { onSuccess: () => router.push('/(onboarding)/genres') },
+    );
+  };
+
   const serviceOptions =
     services ??
     FALLBACK_STREAMING_SERVICES.filter((service) => service.regions.includes(region ?? 'US'));
 
   return (
     <Screen scroll={false}>
-      <Dots current={1} total={5} />
+      <Dots current={1} total={4} />
 
       <View style={{ paddingHorizontal: 20, flex: 1 }}>
         <Text
@@ -81,30 +93,57 @@ export default function ServicesStep() {
             marginBottom: 8,
           }}
         >
-          What are you{'\n'}subscribed to?
+          {t('onboarding.servicesHeadline', 'What are you\nsubscribed to?')}
         </Text>
         <Text
           style={{
             fontSize: 13,
-            color: 'rgba(245,245,240,0.45)',
+            color: colors.textMuted,
             lineHeight: 20,
             marginBottom: 24,
             fontFamily: fonts.body,
           }}
         >
-          Pick every service you have access to.
+          {t('onboarding.servicesHelp', 'Pick every service you have access to.')}
         </Text>
 
-        {isProfileLoading || !region ? (
-          <Text tone="muted">Loading services for your region…</Text>
+        {isProfileError ? (
+          <View style={{ gap: 12, alignItems: 'flex-start' }}>
+            <Text tone="muted">
+              {t('onboarding.servicesLoadFailed', "We couldn't load services for your region.")}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => refetchProfile()}
+              style={{
+                minHeight: 44,
+                paddingHorizontal: 16,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: colors.border2,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 14, color: colors.text }}>
+                {t('common.retry', 'Try again')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : isProfileLoading || !region ? (
+          <Text tone="muted">
+            {t('onboarding.servicesLoading', 'Loading services for your region…')}
+          </Text>
         ) : (
-          <View
-            style={{
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{
               flexDirection: 'row',
               flexWrap: 'wrap',
               gap: 8,
-              marginBottom: 12,
+              paddingBottom: 12,
             }}
+            showsVerticalScrollIndicator={false}
           >
             {serviceOptions.map((service) => {
               const isOn = selected.has(service.id);
@@ -118,7 +157,7 @@ export default function ServicesStep() {
                     borderRadius: 14,
                     borderWidth: 1,
                     borderColor: isOn ? colors.accentBorder : colors.border,
-                    backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
+                    backgroundColor: isOn ? colors.accentDim : colors.surface,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'flex-start',
@@ -154,11 +193,11 @@ export default function ServicesStep() {
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         )}
       </View>
 
-      <View style={{ paddingHorizontal: 20, paddingBottom: 32, marginTop: 'auto' }}>
+      <View style={{ paddingHorizontal: 20, paddingBottom: 32, marginTop: 'auto', gap: 4 }}>
         <Pressable
           onPress={onContinue}
           disabled={selected.size === 0 || update.isPending || isProfileLoading || !region}
@@ -182,9 +221,25 @@ export default function ServicesStep() {
               color: colors.onAccent,
             }}
           >
-            Continue
+            {t('common.continue', 'Continue')}
           </Text>
           <ArrowRight size={18} color={colors.onAccent} strokeWidth={2.4} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onSkipServices}
+          disabled={update.isPending || isProfileLoading || !region}
+          hitSlop={8}
+          style={{
+            minHeight: 44,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: update.isPending ? 0.5 : 1,
+          }}
+        >
+          <Text style={{ fontFamily: fonts.body, fontSize: 14, color: colors.textMuted }}>
+            {t('onboarding.servicesNone', "I don't use streaming")}
+          </Text>
         </Pressable>
       </View>
     </Screen>

@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ export default function Welcome() {
   const insets = useSafeAreaInsets();
   const anon = useAnonymousSignIn();
   const oauth = useOAuthSignIn();
+  const { error: errorParam } = useLocalSearchParams<{ error?: string }>();
 
   useAuthRedirect();
 
@@ -39,13 +40,13 @@ export default function Welcome() {
           style={{
             pointerEvents: 'none',
             position: 'absolute',
-            width: 170,
-            height: 230,
-            borderRadius: 34,
+            width: 150,
+            height: 110,
+            borderRadius: 30,
             backgroundColor: 'rgba(255,77,28,0.08)',
             borderWidth: 1,
             borderColor: 'rgba(255,77,28,0.18)',
-            transform: [{ rotate: '-7deg' }, { translateY: -18 }],
+            transform: [{ rotate: '-7deg' }, { translateY: -78 }],
           }}
         />
         <Text
@@ -108,7 +109,7 @@ export default function Welcome() {
           loading={oauth.isPending}
           onPress={() => oauth.mutate('google')}
         />
-        {oauth.isError ? (
+        {oauth.isError || errorParam === 'oauth' ? (
           <Text
             style={{
               fontSize: 12,
@@ -120,7 +121,19 @@ export default function Welcome() {
             {t('auth.errors.oauth')}
           </Text>
         ) : null}
-        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 22, marginTop: 4 }}>
+        <Text
+          style={{
+            fontSize: 12,
+            color: colors.textMuted,
+            textAlign: 'center',
+            lineHeight: 18,
+            fontFamily: fonts.body,
+            marginTop: 4,
+          }}
+        >
+          {t('auth.browseExplain')}
+        </Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 22 }}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('auth.browseAnonymously')}

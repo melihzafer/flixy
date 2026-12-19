@@ -12,12 +12,20 @@ import type {
   UpdatePasswordInput,
 } from '@flixy/shared';
 
-import { localDb } from '../../lib/localDb';
+import i18n from 'i18next';
+import { localDb, purgeLocalUserData } from '../../lib/localDb';
 import { logger } from '../../lib/logger';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { useAnonSwipeStore } from '../../stores/anonSwipe';
 import { classifyOAuthBrowserResult, completeOAuthCallbackUrl } from './oauthCallback';
-import { authQueryKeys, setLocalSession, useSession } from './useSession';
+import {
+  authQueryKeys,
+  clearPasswordRecoverySession,
+  isPasswordRecoverySession,
+  purgeUserQueues,
+  setLocalSession,
+  useSession,
+} from './useSession';
 
 type GoogleOAuthConfig = {
   clientId: string;
@@ -106,6 +114,45 @@ export function __testing__buildGoogleAuthorizeUrl(
   return buildGoogleAuthorizeUrl(config, nonce);
 }
 
+/** AUTH-04: tipli hata kodlari; mesaj aktif dilde cevrilmis olarak gelir. */
+export type AuthErrorCode =
+  | 'emailExists'
+  | 'accountNotFound'
+  | 'incorrectPassword'
+  | 'googleStartFailed'
+  | 'googleNoEmail'
+  | 'newPasswordRequired'
+  | 'notAuthenticated'
+  | 'notConfigured';
+
+const AUTH_ERROR_DEFAULTS: Record<AuthErrorCode, string> = {
+  emailExists: 'An account with this email already exists.',
+  accountNotFound: 'No account found with this email.',
+  incorrectPassword: 'Incorrect password.',
+  googleStartFailed: 'Google sign-in could not be started.',
+  googleNoEmail: 'Google sign-in did not return an email address.',
+  newPasswordRequired: 'Please enter a new password.',
+  notAuthenticated: 'Not authenticated.',
+  notConfigured: 'Sign-in is unavailable in this build. Please update the app or contact support.',
+};
+
+export class AuthError extends Error {
+  readonly code: AuthErrorCode;
+  constructor(code: AuthErrorCode) {
+    super(i18n.t(`auth.errors.${code}`, { defaultValue: AUTH_ERROR_DEFAULTS[code] }));
+    this.name = 'AuthError';
+    this.code = code;
+  }
+}
+
+/**
+ * STAB-24: yerel (mock) kimlik dogrulama yalnizca gelistirmede calisir. Release
+ * build'de Supabase env eksikse sahte oturum/parola sifirlama yerine net hata.
+ */
+function assertMockAuthAllowed(): void {
+  if (!__DEV__) throw new AuthError('notConfigured');
+}
+
 const ANON_USER_ID = 'anon';
 const ANON_EMAIL = 'anonymous@flixy.app';
 
@@ -155,9 +202,10 @@ export function useSignUp() {
         return { session: data.session, user: data.user };
       }
 
+      assertMockAuthAllowed();
       const existing = await localDb.getCredential(email);
       if (existing) {
-        throw new Error('An account with this email already exists.');
+        throw new AuthError('emailExists');
       }
       const userId = userIdForEmail(email);
       await localDb.saveCredential(email, input.password, userId);
@@ -186,12 +234,13 @@ export function useSignIn() {
         return { session: data.session, user: data.user };
       }
 
+      assertMockAuthAllowed();
       const cred = await localDb.getCredential(email);
       if (!cred) {
-        throw new Error('No account found with this email.');
+        throw new AuthError('accountNotFound');
       }
       if (!(await localDb.verifyCredential(email, input.password))) {
-        throw new Error('Incorrect password.');
+        throw new AuthError('incorrectPassword');
       }
 
       // Reuse the existing user_id so watchlist / prefs / profile survive
@@ -217,6 +266,7 @@ export function useAnonymousSignIn() {
         return { session: data.session, user: data.user };
       }
 
+      assertMockAuthAllowed();
       // All anonymous sessions on the same device share the same user_id so
       // re-entering "Just browse" returns the same on-device data.
       const user = createMockUser(ANON_USER_ID, ANON_EMAIL, true);
@@ -238,12 +288,15 @@ export function useSignOut() {
       if (isSupabaseConfigured) {
         const { error } = await supabase.auth.signOut();
         if (error) throw error;
+        // Awaited but error-tolerant/time-boxed: never blocks sign-out.
+        await purgeUserQueues();
         return;
       }
 
       // Keep on-device data so the same email can sign back in and pick up
       // where they left off. The session is the only thing that goes.
       await setLocalSession({ session: null, user: null, isAnonymous: false });
+      await purgeUserQueues();
     },
     onSuccess: () => {
       useAnonSwipeStore.getState().reset();
@@ -266,8 +319,9 @@ export function useDeleteLocalAccount() {
       const userId = session?.user?.id;
       const email = session?.user?.email;
       if (userId) {
-        await localDb.clearUser(userId);
-        await localDb.clearUserMemory();
+        // Hesap silme: yerel veri, kalıcı query cache ve bekleyen kuyruklar birlikte temizlenir
+        await purgeLocalUserData(userId);
+        await purgeUserQueues(userId);
       }
       if (email && !session?.isAnonymous) {
         const normalized = email.toLowerCase();
@@ -290,6 +344,7 @@ export function useOAuthSignIn() {
         return completeSupabaseOAuthFlow(provider);
       }
 
+      assertMockAuthAllowed();
       const config = readGoogleOAuthConfig();
       if (!config) {
         // No Google OAuth client_id configured — fall back to the device
@@ -315,7 +370,7 @@ async function completeSupabaseOAuthFlow(provider: 'google'): Promise<OAuthSignI
     },
   });
   if (error) throw error;
-  if (!data.url) throw new Error('Google sign-in could not be started.');
+  if (!data.url) throw new AuthError('googleStartFailed');
 
   const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
   const classification = classifyOAuthBrowserResult(result);
@@ -366,7 +421,7 @@ async function completeGoogleWebBrowserFlow(config: GoogleOAuthConfig): Promise<
 
   const callback = __testing__parseGoogleCallback(result.url);
   if (!callback?.email) {
-    throw new Error('Google sign-in did not return an email address.');
+    throw new AuthError('googleNoEmail');
   }
 
   const { email } = callback;
@@ -387,24 +442,38 @@ async function completeGoogleWebBrowserFlow(config: GoogleOAuthConfig): Promise<
   };
 }
 
+export type ResetPasswordResult = 'updated' | 'email_sent';
+
 export function useResetPassword() {
   return useMutation({
-    mutationFn: async (input: ResetPasswordInput) => {
+    mutationFn: async (input: ResetPasswordInput): Promise<ResetPasswordResult> => {
       const email = input.email.trim().toLowerCase();
       if (isSupabaseConfigured) {
+        // Gercek oturum (signed-in veya recovery linkinden gelen) varsa sifreyi gercekten degistir.
+        const { data } = await supabase.auth.getSession();
+        const sessionUser = data.session?.user;
+        if (data.session && sessionUser && !sessionUser.is_anonymous) {
+          if (!input.password) throw new AuthError('newPasswordRequired');
+          const { error } = await supabase.auth.updateUser({ password: input.password });
+          if (error) throw error;
+          return 'updated';
+        }
+        // Oturum yok: sifre degistirilemez, sadece sifirlama e-postasi gonder.
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: readSupabaseOAuthRedirectUri(),
         });
         if (error) throw error;
-        return;
+        return 'email_sent';
       }
 
+      assertMockAuthAllowed();
       const existing = await localDb.getCredential(email);
       if (!existing) {
-        throw new Error('No account found with this email.');
+        throw new AuthError('accountNotFound');
       }
       // Carry the existing user_id so prefs/watchlist keep their owner.
       await localDb.saveCredential(email, input.password, existing.userId);
+      return 'updated';
     },
     onError: (e) => logger.warn('auth.resetPassword failed', { message: (e as Error).message }),
   });
@@ -420,12 +489,82 @@ export function useUpdatePassword() {
         return;
       }
 
+      assertMockAuthAllowed();
       const email = session?.user?.email;
-      if (!email) throw new Error('Not authenticated.');
+      if (!email) throw new AuthError('notAuthenticated');
       const existing = await localDb.getCredential(email);
       const userId = existing?.userId ?? userIdForEmail(email);
       await localDb.saveCredential(email, input.password, userId);
     },
+  });
+}
+
+export type ChangePasswordInput = {
+  /** Recovery oturumunda ve parolasiz (OAuth) hesaplarda bos olabilir. */
+  currentPassword?: string | undefined;
+  password: string;
+  /** Yalnizca yerel (dev mock) mod icin; Supabase modunda oturumdan okunur. */
+  email?: string | undefined;
+};
+
+/** Hesapta e-posta/parola kimligi var mi? (Yalnizca Google ile giren kullanicida yok.) */
+export function hasPasswordIdentity(user: User | null | undefined): boolean {
+  if (!user) return false;
+  const providers = (user.app_metadata as { providers?: string[]; provider?: string } | undefined)
+    ?.providers;
+  if (Array.isArray(providers)) return providers.includes('email');
+  return (user.app_metadata as { provider?: string } | undefined)?.provider === 'email';
+}
+
+/**
+ * SET-22: sifre degisikligi mevcut sifreyi signInWithPassword ile yeniden dogrular.
+ * Recovery (sifre sifirlama linki) oturumunda mevcut sifre sorulmaz.
+ */
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: async (input: ChangePasswordInput): Promise<void> => {
+      if (isSupabaseConfigured) {
+        const { data } = await supabase.auth.getSession();
+        const user = data.session?.user;
+        if (!data.session || !user || user.is_anonymous) throw new AuthError('notAuthenticated');
+
+        if (!isPasswordRecoverySession() && hasPasswordIdentity(user) && user.email) {
+          if (!input.currentPassword) throw new AuthError('incorrectPassword');
+          const { error: reauthError } = await supabase.auth.signInWithPassword({
+            email: user.email,
+            password: input.currentPassword,
+          });
+          if (reauthError) {
+            // Ag/sunucu hatasini "yanlis sifre" gibi gostermeyelim.
+            if (
+              reauthError.name === 'AuthRetryableFetchError' ||
+              (typeof reauthError.status === 'number' && reauthError.status >= 500)
+            ) {
+              throw reauthError;
+            }
+            throw new AuthError('incorrectPassword');
+          }
+        }
+        const { error } = await supabase.auth.updateUser({ password: input.password });
+        if (error) throw error;
+        clearPasswordRecoverySession();
+        return;
+      }
+
+      assertMockAuthAllowed();
+      const email = input.email;
+      if (!email) throw new AuthError('notAuthenticated');
+      if (!(await localDb.verifyCredential(email, input.currentPassword ?? ''))) {
+        throw new AuthError('incorrectPassword');
+      }
+      const existing = await localDb.getCredential(email);
+      await localDb.saveCredential(
+        email,
+        input.password,
+        existing?.userId ?? userIdForEmail(email),
+      );
+    },
+    onError: (e) => logger.warn('auth.changePassword failed', { message: (e as Error).message }),
   });
 }
 
@@ -443,9 +582,10 @@ export function useUpgradeAccount() {
         return;
       }
 
+      assertMockAuthAllowed();
       const existing = await localDb.getCredential(email);
       if (existing) {
-        throw new Error('An account with this email already exists.');
+        throw new AuthError('emailExists');
       }
       const userId = userIdForEmail(email);
       await localDb.saveCredential(email, input.password, userId);

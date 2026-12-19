@@ -1,10 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
-import { LanguageCodeSchema, RegionCodeSchema, StreamingServiceIdSchema } from '@flixy/shared';
+import {
+  type Genre,
+  LanguageCodeSchema,
+  RegionCodeSchema,
+  type StreamingService,
+  StreamingServiceIdSchema,
+} from '@flixy/shared';
 
 import { FALLBACK_GENRES_PARSED, FALLBACK_STREAMING_SERVICES } from '../../lib/fallbackCatalogue';
 import { localDb } from '../../lib/localDb';
+import { logger } from '../../lib/logger';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { FLIXY_TO_TMDB_PROVIDER } from '../../lib/tmdb';
 import { useSession } from '../auth/useSession';
 
 /**
@@ -53,13 +62,71 @@ async function bootstrapUserPreferences(userId: string): Promise<PrefsRow> {
   return PrefsRowSchema.parse(data);
 }
 
+/**
+ * Katalog verisi: sunucudaki `streaming_services` / `genres` tablolari esas
+ * alinir (isim, bolge, siralama). Ancak istemci yalnizca kendi eslemesi olan
+ * kimlikleri (TMDB provider / tur etiketleri) gosterebilir; bilinmeyen sunucu
+ * kimlikleri elenir. Cevrimdisi ya da hata durumunda yerlesik liste kullanilir.
+ */
+export function mergeServiceCatalogue(
+  rows: ReadonlyArray<{
+    id: string;
+    name: string;
+    regions: string[] | null;
+    display_rank: number | null;
+  }>,
+  region: string,
+): StreamingService[] {
+  const fallbackById = new Map(FALLBACK_STREAMING_SERVICES.map((s) => [s.id, s]));
+  const out: StreamingService[] = [];
+  for (const row of rows) {
+    if (!(row.id in FLIXY_TO_TMDB_PROVIDER)) continue;
+    const regions = (row.regions ?? []).map((r) => r.trim().toUpperCase());
+    if (!regions.includes(region)) continue;
+    const base = fallbackById.get(row.id);
+    out.push({
+      id: row.id,
+      name: row.name || base?.name || row.id,
+      logoUrl: base?.logoUrl ?? null,
+      regions: regions as StreamingService['regions'],
+      displayRank: row.display_rank ?? base?.displayRank ?? 100,
+    });
+  }
+  return out.sort((a, b) => a.displayRank - b.displayRank);
+}
+
+export function mergeGenreCatalogue(
+  rows: ReadonlyArray<{ id: string; display_rank: number | null }>,
+): Genre[] {
+  const known = new Set(FALLBACK_GENRES_PARSED.map((g) => g.id));
+  const out: Genre[] = [];
+  for (const row of rows) {
+    if (!known.has(row.id as Genre['id'])) continue;
+    out.push({ id: row.id as Genre['id'], displayRank: row.display_rank ?? 100 });
+  }
+  return out.sort((a, b) => a.displayRank - b.displayRank);
+}
+
 export function useStreamingServices(region: string | undefined) {
   return useQuery({
     queryKey: ['streaming_services', region ?? 'all'],
     enabled: !!region,
+    staleTime: 60 * 60 * 1000,
     queryFn: async () => {
       if (!region) return [];
-      return FALLBACK_STREAMING_SERVICES.filter((s) => s.regions.includes(region));
+      const builtIn = FALLBACK_STREAMING_SERVICES.filter((s) => s.regions.includes(region));
+      if (!isSupabaseConfigured) return builtIn;
+      try {
+        const { data, error } = await supabase
+          .from('streaming_services')
+          .select('id,name,regions,display_rank');
+        if (error) throw error;
+        const merged = mergeServiceCatalogue(data ?? [], region);
+        return merged.length > 0 ? merged : builtIn;
+      } catch (e) {
+        logger.warn('onboarding.services_catalogue_failed', { message: String(e) });
+        return builtIn;
+      }
     },
   });
 }
@@ -67,8 +134,18 @@ export function useStreamingServices(region: string | undefined) {
 export function useGenres() {
   return useQuery({
     queryKey: ['genres'],
+    staleTime: 60 * 60 * 1000,
     queryFn: async () => {
-      return FALLBACK_GENRES_PARSED;
+      if (!isSupabaseConfigured) return FALLBACK_GENRES_PARSED;
+      try {
+        const { data, error } = await supabase.from('genres').select('id,display_rank');
+        if (error) throw error;
+        const merged = mergeGenreCatalogue(data ?? []);
+        return merged.length > 0 ? merged : FALLBACK_GENRES_PARSED;
+      } catch (e) {
+        logger.warn('onboarding.genres_catalogue_failed', { message: String(e) });
+        return FALLBACK_GENRES_PARSED;
+      }
     },
   });
 }

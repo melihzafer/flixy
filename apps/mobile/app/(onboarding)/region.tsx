@@ -2,14 +2,17 @@ import * as Localization from 'expo-localization';
 import { router } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 
 import { LanguageCodeSchema, RegionCodeSchema } from '@flixy/shared';
 
+import { OnboardingProgress } from '../../src/components/OnboardingProgress';
 import { Screen } from '../../src/components/Screen';
 import { Text } from '../../src/components/Text';
 import { useUpdateProfileRegion } from '../../src/features/onboarding/hooks';
 import i18n, { isLanguageEnabled } from '../../src/i18n';
+import { logger } from '../../src/lib/logger';
 import { colors, fonts } from '../../src/theme/tokens';
 
 const REGIONS = ['US', 'TR', 'BG', 'ES', 'DE', 'FR', 'BR'] as const;
@@ -23,38 +26,11 @@ const LANGUAGES = [
   { code: 'pt-BR', label: 'Português (BR)' },
 ];
 
-function Dots({ current, total }: { current: number; total: number }) {
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        gap: 5,
-        marginBottom: 28,
-        paddingHorizontal: 20,
-        paddingTop: 20,
-      }}
-    >
-      {Array.from({ length: total }, (_, i) => `region-dot-${i}`).map((key, i) => (
-        <View
-          key={key}
-          style={{
-            height: 3,
-            borderRadius: 2,
-            flex: 1,
-            backgroundColor:
-              i < current
-                ? colors.accent
-                : i === current
-                  ? 'rgba(255,77,28,0.5)'
-                  : 'rgba(255,255,255,0.1)',
-          }}
-        />
-      ))}
-    </View>
-  );
-}
+// AA kontrast icin muted metin rengi (>= 0.6 alpha).
+const MUTED_AA = colors.textMuted;
 
 export default function RegionStep() {
+  const { t } = useTranslation();
   const detected = useMemo(() => {
     const loc = Localization.getLocales()[0];
     const region = (loc?.regionCode ?? 'US').toUpperCase();
@@ -79,13 +55,18 @@ export default function RegionStep() {
           void i18n.changeLanguage(language);
           router.push('/(onboarding)/services');
         },
+        onError: (error) => {
+          logger.warn('onboarding region save failed', {
+            message: error instanceof Error ? error.message : String(error),
+          });
+        },
       },
     );
   };
 
   return (
     <Screen scroll={false}>
-      <Dots current={0} total={5} />
+      <OnboardingProgress current={0} total={4} />
 
       <View style={{ paddingHorizontal: 20, flex: 1 }}>
         <Text
@@ -97,31 +78,31 @@ export default function RegionStep() {
             marginBottom: 8,
           }}
         >
-          Where are you{'\n'}watching from?
+          {t('onboarding.regionHeadline', 'Where are you\nwatching from?')}
         </Text>
         <Text
           style={{
             fontSize: 13,
-            color: 'rgba(245,245,240,0.45)',
+            color: MUTED_AA,
             lineHeight: 20,
             marginBottom: 24,
             fontFamily: fonts.body,
           }}
         >
-          This helps us show titles available in your region.
+          {t('onboarding.regionHelp', 'This helps us show titles available in your region.')}
         </Text>
 
         <Text
           style={{
-            fontSize: 10,
+            fontSize: 11,
             fontFamily: fonts.bodySemi,
             letterSpacing: 1.2,
             textTransform: 'uppercase',
-            color: 'rgba(245,245,240,0.3)',
+            color: MUTED_AA,
             marginBottom: 10,
           }}
         >
-          Region
+          {t('onboarding.regionLabel', 'Region')}
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
           {REGIONS.map((r) => {
@@ -129,6 +110,9 @@ export default function RegionStep() {
             return (
               <Pressable
                 key={r}
+                accessibilityRole="radio"
+                accessibilityLabel={r}
+                accessibilityState={{ checked: isOn, selected: isOn }}
                 onPress={() => setRegion(r)}
                 style={{
                   height: 44,
@@ -136,7 +120,7 @@ export default function RegionStep() {
                   borderRadius: 12,
                   borderWidth: 1,
                   borderColor: isOn ? colors.accentBorder : colors.border,
-                  backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
+                  backgroundColor: isOn ? colors.accentDim : colors.surface,
                   justifyContent: 'center',
                 }}
               >
@@ -144,7 +128,7 @@ export default function RegionStep() {
                   style={{
                     fontSize: 13,
                     fontFamily: fonts.bodyMedium,
-                    color: isOn ? colors.text : colors.textMuted,
+                    color: isOn ? colors.text : MUTED_AA,
                   }}
                 >
                   {r}
@@ -156,15 +140,15 @@ export default function RegionStep() {
 
         <Text
           style={{
-            fontSize: 10,
+            fontSize: 11,
             fontFamily: fonts.bodySemi,
             letterSpacing: 1.2,
             textTransform: 'uppercase',
-            color: 'rgba(245,245,240,0.3)',
+            color: MUTED_AA,
             marginBottom: 10,
           }}
         >
-          Language
+          {t('onboarding.languageLabel', 'Language')}
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {LANGUAGES.map((l) => {
@@ -173,6 +157,11 @@ export default function RegionStep() {
             return (
               <Pressable
                 key={l.code}
+                accessibilityRole="radio"
+                accessibilityLabel={
+                  enabled ? l.label : `${l.label}, ${t('onboarding.comingSoon', 'Coming soon')}`
+                }
+                accessibilityState={{ checked: isOn, selected: isOn, disabled: !enabled }}
                 disabled={!enabled}
                 onPress={() => enabled && setLanguage(l.code)}
                 style={{
@@ -181,20 +170,25 @@ export default function RegionStep() {
                   borderRadius: 12,
                   borderWidth: 1,
                   borderColor: isOn ? colors.accentBorder : colors.border,
-                  backgroundColor: isOn ? 'rgba(255,77,28,0.14)' : 'rgba(245,245,240,0.035)',
+                  backgroundColor: isOn ? colors.accentDim : colors.surface,
                   justifyContent: 'center',
-                  opacity: enabled ? 1 : 0.4,
+                  opacity: enabled ? 1 : 0.6,
                 }}
               >
                 <Text
                   style={{
                     fontSize: 13,
                     fontFamily: fonts.bodyMedium,
-                    color: isOn ? colors.text : colors.textMuted,
+                    color: isOn ? colors.text : MUTED_AA,
                   }}
                 >
                   {l.label}
                 </Text>
+                {enabled ? null : (
+                  <Text style={{ fontSize: 10, fontFamily: fonts.bodyMedium, color: MUTED_AA }}>
+                    {t('onboarding.comingSoon', 'Coming soon')}
+                  </Text>
+                )}
               </Pressable>
             );
           })}
@@ -202,7 +196,25 @@ export default function RegionStep() {
       </View>
 
       <View style={{ paddingHorizontal: 20, paddingBottom: 32, marginTop: 'auto' }}>
+        {update.isError ? (
+          <Text
+            accessibilityRole="alert"
+            style={{
+              color: colors.left,
+              fontSize: 13,
+              lineHeight: 18,
+              textAlign: 'center',
+              marginBottom: 12,
+              fontFamily: fonts.body,
+            }}
+          >
+            {t('onboarding.regionSaveError', 'We could not save your choice. Please try again.')}
+          </Text>
+        ) : null}
         <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: update.isPending, busy: update.isPending }}
+          disabled={update.isPending}
           onPress={onContinue}
           style={{
             width: '100%',
@@ -223,7 +235,7 @@ export default function RegionStep() {
               color: colors.onAccent,
             }}
           >
-            Continue
+            {update.isError ? t('common.retry', 'Try again') : t('common.continue', 'Continue')}
           </Text>
           <ArrowRight size={18} color={colors.onAccent} strokeWidth={2.4} />
         </Pressable>

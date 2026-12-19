@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Check, Clock3, Crown, Infinity as InfinityIcon } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 
 import { Button } from '../../src/components/Button';
@@ -12,7 +13,7 @@ import { colors, fonts } from '../../src/theme/tokens';
 
 export default function PaywallScreen() {
   const { surface = 'upgrade' } = useLocalSearchParams<{ surface?: string }>();
-  const [message, setMessage] = useState<string | null>(null);
+  const { t } = useTranslation();
 
   useEffect(() => {
     events.paywallViewed(surface);
@@ -29,7 +30,7 @@ export default function PaywallScreen() {
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close upgrade plans"
+            accessibilityLabel={t('paywall.closeA11y', 'Close upgrade plans')}
             // router.back() is a no-op when there is no history (e.g. opened
             // from a deep link); fall back so Close never strands the user.
             onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)'))}
@@ -41,7 +42,9 @@ export default function PaywallScreen() {
               alignItems: 'flex-end',
             }}
           >
-            <Text style={{ color: colors.textMuted, fontFamily: fonts.bodySemi }}>Close</Text>
+            <Text style={{ color: colors.textMuted, fontFamily: fonts.bodySemi }}>
+              {t('paywall.close', 'Close')}
+            </Text>
           </Pressable>
         </View>
 
@@ -49,10 +52,13 @@ export default function PaywallScreen() {
           <Text
             style={{ color: colors.text, fontFamily: fonts.display, fontSize: 38, lineHeight: 42 }}
           >
-            Keep the reel moving.
+            {t('paywall.title', 'Keep the reel moving.')}
           </Text>
           <Text style={{ color: colors.textMuted, fontFamily: fonts.body, lineHeight: 21 }}>
-            Choose unlimited discovery, or make every recommendation sharper.
+            {t(
+              'paywall.subtitle',
+              'Choose unlimited discovery, or make every recommendation sharper.',
+            )}
           </Text>
         </View>
 
@@ -83,10 +89,10 @@ export default function PaywallScreen() {
                 )}
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: colors.text, fontFamily: fonts.bodyBold, fontSize: 18 }}>
-                    {plan.headline}
+                    {t(`paywall.plans.${plan.id}.headline`, plan.headline)}
                   </Text>
                   <Text style={{ color: colors.textMuted, fontFamily: fonts.body, marginTop: 3 }}>
-                    {plan.subtext}
+                    {t(`paywall.plans.${plan.id}.subtext`, plan.subtext)}
                   </Text>
                 </View>
                 {'badge' in plan && plan.badge ? (
@@ -97,45 +103,35 @@ export default function PaywallScreen() {
                       fontSize: 11,
                     }}
                   >
-                    {plan.badge}
+                    {t(`paywall.plans.${plan.id}.badge`, plan.badge)}
                   </Text>
                 ) : null}
               </View>
               <View style={{ gap: 7 }}>
-                {plan.benefits.map((benefit) => (
+                {plan.benefits.map((benefit, index) => (
                   <View
                     key={benefit}
                     style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}
                   >
                     <Check size={14} color={isFuture ? colors.textMuted : colors.accent} />
                     <Text style={{ color: colors.textMuted, fontFamily: fonts.body, fontSize: 12 }}>
-                      {benefit}
+                      {t(`paywall.plans.${plan.id}.benefit${index + 1}`, benefit)}
                     </Text>
                   </View>
                 ))}
               </View>
               {plan.purchasable ? (
+                // Mağaza faturalandırması bağlanana kadar satın alma yok:
+                // sahte akış yerine devre dışı "Yakında" etiketi gösterilir.
                 <Button
-                  label={`Choose Flixy ${plan.id === 'gold' ? 'Gold' : 'Bronze'}`}
+                  label={t('paywall.comingSoon', 'Coming soon')}
                   variant={isGold ? 'primary' : 'secondary'}
-                  onPress={() => {
-                    events.paywallPlanSelected(plan.id, surface);
-                    setMessage('Purchases will open when store billing is connected.');
-                  }}
+                  disabled
                 />
               ) : null}
             </View>
           );
         })}
-
-        {message ? (
-          <Text
-            accessibilityRole="alert"
-            style={{ color: colors.textMuted, textAlign: 'center', fontFamily: fonts.body }}
-          >
-            {message}
-          </Text>
-        ) : null}
       </View>
     </Screen>
   );

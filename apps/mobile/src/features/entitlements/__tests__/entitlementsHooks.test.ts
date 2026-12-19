@@ -17,6 +17,11 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: { fetch: jest.fn(async () => ({ isConnected: false, isInternetReachable: false })) },
+}));
+
 jest.mock('expo-crypto', () => ({
   randomUUID: jest.fn(() => '00000000-0000-4000-a000-000000000001'),
 }));
@@ -34,8 +39,12 @@ jest.mock('../../../lib/supabase', () => ({
   },
 }));
 
+let mockAuth: { user: { id: string } | null; isAnonymous: boolean } | undefined = {
+  user: { id: 'user-1' },
+  isAnonymous: false,
+};
 jest.mock('../../auth/useSession', () => ({
-  useSession: () => ({ data: { user: { id: 'user-1' }, isAnonymous: false } }),
+  useSession: () => ({ data: mockAuth }),
 }));
 
 jest.mock('../../telemetry/events', () => ({
@@ -85,11 +94,11 @@ function renderHookWithRenderer<T>(hook: () => T, client: QueryClient) {
   };
 }
 
-async function waitForCondition(assertion: () => void, timeoutMs = 1_000) {
-  const deadline = Date.now() + timeoutMs;
+// Duvar saati yerine sabit sayida mikro/makro-task bosaltma: CI hizindan bagimsiz.
+async function waitForCondition(assertion: () => void, maxFlushes = 200) {
   let lastError: unknown;
 
-  do {
+  for (let i = 0; i < maxFlushes; i++) {
     try {
       assertion();
       return;
@@ -98,9 +107,9 @@ async function waitForCondition(assertion: () => void, timeoutMs = 1_000) {
     }
 
     await act(async () => {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      await new Promise<void>((resolve) => setImmediate(resolve));
     });
-  } while (Date.now() < deadline);
+  }
 
   throw lastError;
 }
@@ -115,6 +124,40 @@ function makeClient() {
 
 beforeEach(() => {
   rpcMock.mockReset();
+  mockAuth = { user: { id: 'user-1' }, isAnonymous: false };
+});
+
+describe('useStartDiscoverySession before auth has loaded', () => {
+  const getSessionMock = supabase.auth.getSession as jest.Mock;
+
+  async function start() {
+    const client = makeClient();
+    const { result, unmount } = renderHookWithRenderer(() => useStartDiscoverySession(), client);
+    let session: Awaited<ReturnType<typeof result.current.mutateAsync>> | undefined;
+    await act(async () => {
+      session = await result.current.mutateAsync({ mode: 'main_deck', requestedCards: 12 });
+    });
+    unmount();
+    client.clear();
+    return session;
+  }
+
+  it('waits for the stored session and asks the server', async () => {
+    mockAuth = undefined;
+    getSessionMock.mockResolvedValue({ data: { session: { user: { id: 'user-1' } } } });
+    rpcMock.mockResolvedValue({ data: { allowed: true, session_id: 'server-id' }, error: null });
+
+    expect(await start()).toMatchObject({ session_id: 'server-id' });
+    expect(rpcMock).toHaveBeenCalledWith('start_discovery_session', expect.anything());
+  });
+
+  it('marks a locally made session so its id never reaches the server', async () => {
+    mockAuth = undefined;
+    getSessionMock.mockResolvedValue({ data: { session: null } });
+
+    expect(await start()).toMatchObject({ allowed: true, offline: true });
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('useEntitlements offline resilience', () => {

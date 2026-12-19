@@ -42,6 +42,14 @@ jest.mock('../../../lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
+jest.mock('../../swipe/queue', () => ({
+  useSwipeQueue: { getState: () => ({ purge: jest.fn(async () => undefined) }) },
+}));
+
+jest.mock('../../watchlist/queue', () => ({
+  watchlistQueue: { purge: jest.fn(async () => undefined) },
+}));
+
 const SESSION_STORAGE_KEY = 'flixy.local_session.v2';
 
 const storedSession = {
