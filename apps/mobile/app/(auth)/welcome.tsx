@@ -34,29 +34,19 @@ export default function Welcome() {
           justifyContent: 'center',
           paddingHorizontal: 20,
           gap: 14,
+          width: '100%',
+          maxWidth: 420,
+          alignSelf: 'center',
         }}
       >
-        <View
-          style={{
-            pointerEvents: 'none',
-            position: 'absolute',
-            width: 150,
-            height: 110,
-            borderRadius: 30,
-            backgroundColor: 'rgba(255,77,28,0.08)',
-            borderWidth: 1,
-            borderColor: 'rgba(255,77,28,0.18)',
-            transform: [{ rotate: '-7deg' }, { translateY: -78 }],
-          }}
-        />
         <Text
           allowFontScaling={false}
           style={{
             fontFamily: fonts.display,
-            fontSize: 74,
+            fontSize: 72,
+            lineHeight: 80,
+            letterSpacing: -1.4,
             color: colors.accent,
-            lineHeight: 84,
-            letterSpacing: -1.1,
             includeFontPadding: false,
             textAlignVertical: 'center',
             paddingHorizontal: 16,
@@ -66,22 +56,24 @@ export default function Welcome() {
         </Text>
         <Text
           style={{
-            fontFamily: fonts.display,
-            fontSize: 24,
+            fontFamily: fonts.bodySemi,
+            fontSize: 21,
+            lineHeight: 28,
+            letterSpacing: -0.3,
             color: colors.text,
             textAlign: 'center',
-            lineHeight: 28,
+            maxWidth: 320,
           }}
         >
           {t('auth.tagline')}
         </Text>
         <Text
           style={{
-            fontSize: 13,
+            fontSize: 15,
+            lineHeight: 22,
             color: colors.textMuted,
             textAlign: 'center',
-            lineHeight: 20,
-            maxWidth: 280,
+            maxWidth: 320,
             fontFamily: fonts.body,
           }}
         >
@@ -91,9 +83,12 @@ export default function Welcome() {
 
       <View
         style={{
+          width: '100%',
+          maxWidth: 420,
+          alignSelf: 'center',
           paddingHorizontal: 20,
-          paddingBottom: insets.bottom + 16,
-          gap: 16,
+          paddingBottom: insets.bottom + 20,
+          gap: 12,
         }}
       >
         <Button

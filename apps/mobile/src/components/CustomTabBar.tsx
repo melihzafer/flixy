@@ -22,8 +22,8 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
   return (
     <View
       style={{
-        backgroundColor: 'rgba(10,10,11,0.97)',
-        borderTopColor: 'rgba(255,77,28,0.12)',
+        backgroundColor: colors.bg,
+        borderTopColor: colors.border,
         borderTopWidth: 1,
         minHeight: 60 + insets.bottom,
         paddingTop: 10,
@@ -34,10 +34,6 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
         alignItems: 'center',
         justifyContent: 'space-around',
         overflow: 'visible',
-        shadowColor: colors.accent,
-        shadowOpacity: 0.08,
-        shadowRadius: 18,
-        shadowOffset: { width: 0, height: -6 },
       }}
     >
       {state.routes.map((route, index) => {
@@ -95,14 +91,12 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
             >
               <View
                 style={{
-                  width: 44,
+                  width: 48,
                   height: 30,
-                  borderRadius: 12,
+                  borderRadius: 14,
                   alignItems: 'center',
                   justifyContent: 'center',
                   backgroundColor: isFocused ? 'rgba(255,77,28,0.14)' : 'transparent',
-                  borderWidth: 1,
-                  borderColor: isFocused ? 'rgba(255,77,28,0.28)' : 'transparent',
                 }}
               >
                 <Icon
@@ -116,10 +110,10 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
                 // Cap OS font scaling so the label can't clip inside the fixed bar.
                 maxFontSizeMultiplier={1.3}
                 style={{
-                  fontFamily: fonts.bodySemi,
-                  fontSize: 10,
-                  letterSpacing: 0.4,
-                  lineHeight: 13,
+                  fontFamily: isFocused ? fonts.bodySemi : fonts.bodyMedium,
+                  fontSize: 11,
+                  letterSpacing: 0,
+                  lineHeight: 14,
                   textAlign: 'center',
                   flexShrink: 1,
                   minWidth: 0,

@@ -1,12 +1,11 @@
 import { Text } from './Text';
 
 /**
- * 10px overline caption with wide tracking — used as section headers throughout
- * the design (e.g. "AVAILABLE ON", "GENRES", "TONIGHT'S DECK").
+ * Calm sentence-case section label used above grouped lists and filter sections.
  */
 export function SectionLabel({ children }: { children: string }) {
   return (
-    <Text variant="overline" tone="muted" style={{ textTransform: 'uppercase' }}>
+    <Text variant="overline" tone="muted">
       {children}
     </Text>
   );

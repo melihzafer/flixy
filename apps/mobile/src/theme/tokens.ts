@@ -22,8 +22,8 @@ export const colors = {
 
   // Type
   text: '#F5F5F0',
-  textMuted: 'rgba(245,245,240,0.62)',
-  textDim: 'rgba(245,245,240,0.30)',
+  textMuted: 'rgba(245,245,240,0.68)',
+  textDim: 'rgba(245,245,240,0.44)',
 
   // Brand
   accent: '#FF4D1C',
@@ -122,13 +122,11 @@ export const typography = {
   'body-l': { fontFamily: fonts.body, fontSize: 16, lineHeight: 24 },
   'body-m': { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
   'body-s': { fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
-  // Label — Space Grotesk Medium, uppercase, +0.04em ≈ 0.48px on 12px
+  // Label — calm sentence-case sans label (no tracked ALL-CAPS eyebrows)
   label: {
     fontFamily: fonts.bodyMedium,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.48,
-    textTransform: 'uppercase',
+    fontSize: 13,
+    lineHeight: 18,
   },
   caption: {
     fontFamily: fonts.body,
@@ -136,11 +134,9 @@ export const typography = {
     lineHeight: 14,
   },
   overline: {
-    fontFamily: fonts.bodyMedium,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.48,
-    textTransform: 'uppercase',
+    fontFamily: fonts.bodySemi,
+    fontSize: 13,
+    lineHeight: 18,
   },
 } as const;
 

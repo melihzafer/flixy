@@ -99,29 +99,30 @@ export default function ProfileScreen() {
         accessibilityRole="button"
         accessibilityLabel={t('profile.row.editProfile', 'Edit profile')}
         onPress={() => openProfileRow('edit_profile', '/(app)/edit-profile')}
-        style={styles.headerWrap}
+        style={styles.headerShell}
       >
-        <AvatarIcon
-          avatarId={profile?.avatar_url}
-          size={64}
-          fallbackInitial={signedIn ? display.displayName.charAt(0).toUpperCase() || 'F' : 'F'}
-        />
-        <View style={styles.headerText}>
-          <Text style={styles.displayName} numberOfLines={1}>
-            {display.displayName}
-          </Text>
-          <Text style={styles.handleText} numberOfLines={1}>
-            {display.handleText}
-          </Text>
-        </View>
-        <View style={styles.editPill}>
-          <Pencil size={13} color={colors.accent} strokeWidth={2.2} />
-          <Text style={styles.editPillText}>{t('profile.row.editProfile', 'Edit')}</Text>
+        <View style={styles.headerInner}>
+          <AvatarIcon
+            avatarId={profile?.avatar_url}
+            size={64}
+            fallbackInitial={signedIn ? display.displayName.charAt(0).toUpperCase() || 'F' : 'F'}
+          />
+          <View style={styles.headerText}>
+            <Text style={styles.displayName} numberOfLines={2}>
+              {display.displayName}
+            </Text>
+            <Text style={styles.handleText} numberOfLines={1}>
+              {display.handleText}
+            </Text>
+          </View>
+          <View style={styles.editBadge}>
+            <Pencil size={15} color={colors.textMuted} strokeWidth={2} />
+          </View>
         </View>
       </Pressable>
 
-      {/* Stats card */}
-      <View style={styles.statsCard}>
+      {/* Stats strip — borderless typographic band with hairlines */}
+      <View style={styles.statsStrip}>
         {stats.map((stat, i) => (
           <View key={stat.l} style={[styles.statCell, i > 0 && styles.statCellDivider]}>
             <Text style={styles.statNumber}>{stat.n}</Text>
@@ -132,68 +133,72 @@ export default function ProfileScreen() {
 
       <TasteCard entries={watchlist} />
 
-      {/* Preferences — single entry to the unified Settings hub.
-          High-frequency, non-destructive: sits at the top so the user's
-          eye lands here first after the profile header (Hick's Law:
-          frequent actions first; Gestalt proximity to the stats card). */}
-      <SettingsGroup title={t('settings.preferences', 'Preferences')}>
-        <SettingsRow
-          testID="profile-settings-row"
-          label={t('settings.title', 'Settings')}
-          subtitle={t('settings.subtitle', 'Tune Flixy without leaving the cinema.')}
-          leading={<SettingsIcon size={18} color={colors.accent} strokeWidth={2} />}
-          onPress={() => openProfileRow('settings', '/(app)/settings')}
-        />
-      </SettingsGroup>
-
-      {/* Account section — identity management, no destructive actions here.
-          Sign out is pulled to its own group at the very bottom so it sits
-          far from accidental taps (Nielsen #5: error prevention; Norman
-          mapping: irreversible actions belong away from primary content). */}
-      <SettingsGroup title={t('profile.section.account', 'Account')}>
-        <SettingsRow
-          label={t('profile.row.editProfile', 'Edit profile')}
-          subtitle={t(
-            'settingsPages.editProfile.subtitle',
-            'Set the name, handle, and avatar shown inside Flixy.',
-          )}
-          onPress={() => openProfileRow('edit_profile', '/(app)/edit-profile')}
-        />
-        {(signedIn || isPreviewUser) && (
+      <View style={styles.groupsStack}>
+        {/* Preferences — single entry to the unified Settings hub.
+            High-frequency, non-destructive: sits at the top so the user's
+            eye lands here first after the profile header (Hick's Law:
+            frequent actions first; Gestalt proximity to the stats card). */}
+        <SettingsGroup title={t('settings.preferences', 'Preferences')} topInset={false}>
           <SettingsRow
-            label={t('profile.row.email', 'Email')}
-            value={session?.user?.email ?? t('settingsPages.account.noEmail', 'No email connected')}
-            valueNumberOfLines={1}
-          />
-        )}
-        {!signedIn && !isPreviewUser && (
-          <>
-            <SettingsRow
-              label={t('profile.row.signUpFree', 'Sign up free')}
-              onPress={() => openProfileRow('sign_up', '/(auth)/sign-up')}
-            />
-            <SettingsRow
-              label={t('auth.signIn', 'Sign in')}
-              onPress={() => openProfileRow('sign_in', '/(auth)/sign-in')}
-            />
-          </>
-        )}
-      </SettingsGroup>
-
-      {/* Sign out — isolated at the bottom, danger-toned.
-          Destructive/irreversible actions get their own group with extra
-          spacing above so they never sit adjacent to a benign row. */}
-      {(signedIn || isPreviewUser) && (
-        <SettingsGroup>
-          <SettingsRow
-            label={t('auth.signOut', 'Sign out')}
-            value={signOut.isPending ? t('profile.row.signingOut', 'Signing out') : undefined}
-            tone="danger"
-            disabled={signOut.isPending}
-            onPress={handleSignOut}
+            testID="profile-settings-row"
+            label={t('settings.title', 'Settings')}
+            subtitle={t('settings.subtitle', 'Tune Flixy without leaving the cinema.')}
+            leading={<SettingsIcon size={18} color={colors.accent} strokeWidth={2} />}
+            onPress={() => openProfileRow('settings', '/(app)/settings')}
           />
         </SettingsGroup>
-      )}
+
+        {/* Account section — identity management, no destructive actions here.
+            Sign out is pulled to its own group at the very bottom so it sits
+            far from accidental taps (Nielsen #5: error prevention; Norman
+            mapping: irreversible actions belong away from primary content). */}
+        <SettingsGroup title={t('profile.section.account', 'Account')} topInset={false}>
+          <SettingsRow
+            label={t('profile.row.editProfile', 'Edit profile')}
+            subtitle={t(
+              'settingsPages.editProfile.subtitle',
+              'Set the name, handle, and avatar shown inside Flixy.',
+            )}
+            onPress={() => openProfileRow('edit_profile', '/(app)/edit-profile')}
+          />
+          {(signedIn || isPreviewUser) && (
+            <SettingsRow
+              label={t('profile.row.email', 'Email')}
+              value={
+                session?.user?.email ?? t('settingsPages.account.noEmail', 'No email connected')
+              }
+              valueNumberOfLines={1}
+            />
+          )}
+          {!signedIn && !isPreviewUser && (
+            <>
+              <SettingsRow
+                label={t('profile.row.signUpFree', 'Sign up free')}
+                onPress={() => openProfileRow('sign_up', '/(auth)/sign-up')}
+              />
+              <SettingsRow
+                label={t('auth.signIn', 'Sign in')}
+                onPress={() => openProfileRow('sign_in', '/(auth)/sign-in')}
+              />
+            </>
+          )}
+        </SettingsGroup>
+
+        {/* Sign out — isolated at the bottom, danger-toned.
+            Destructive/irreversible actions get their own group with extra
+            spacing above so they never sit adjacent to a benign row. */}
+        {(signedIn || isPreviewUser) && (
+          <SettingsGroup topInset={false}>
+            <SettingsRow
+              label={t('auth.signOut', 'Sign out')}
+              value={signOut.isPending ? t('profile.row.signingOut', 'Signing out') : undefined}
+              tone="danger"
+              disabled={signOut.isPending}
+              onPress={handleSignOut}
+            />
+          </SettingsGroup>
+        )}
+      </View>
 
       <View style={{ height: 24 }} />
     </Screen>
@@ -205,22 +210,22 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 12,
     marginBottom: 4,
-    backgroundColor: 'rgba(255,77,28,0.08)',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255,77,28,0.22)',
-    borderRadius: 14,
+    borderColor: colors.border2,
+    borderRadius: 16,
     padding: 16,
     gap: 10,
   },
   bannerTitle: {
     fontFamily: fonts.display,
-    fontSize: 17,
+    fontSize: 18,
     color: colors.text,
   },
   bannerBody: {
-    fontSize: 12,
-    color: 'rgba(245,245,240,0.45)',
-    lineHeight: 18,
+    fontSize: 13,
+    color: colors.textMuted,
+    lineHeight: 19,
     fontFamily: fonts.body,
   },
   bannerActions: {
@@ -230,12 +235,15 @@ const styles = StyleSheet.create({
   bannerButton: {
     flex: 1,
   },
-  headerWrap: {
+  headerShell: {
+    minHeight: 64,
+  },
+  headerInner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
     paddingHorizontal: 16,
-    paddingTop: 18,
+    paddingTop: 16,
     paddingBottom: 18,
   },
   headerText: {
@@ -245,40 +253,36 @@ const styles = StyleSheet.create({
   },
   displayName: {
     fontFamily: fonts.bodySemi,
-    fontSize: 18,
-    lineHeight: 23,
+    fontSize: 19,
+    lineHeight: 24,
     color: colors.text,
   },
   handleText: {
-    fontSize: 12,
-    lineHeight: 16,
-    color: 'rgba(245,245,240,0.45)',
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textMuted,
     fontFamily: fonts.body,
   },
-  editPill: {
-    flexDirection: 'row',
+  editBadge: {
+    width: 34,
+    height: 34,
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    justifyContent: 'center',
     borderRadius: 999,
-    backgroundColor: 'rgba(255,77,28,0.10)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,77,28,0.28)',
-  },
-  editPillText: {
-    fontFamily: fonts.bodySemi,
-    fontSize: 12,
-    color: colors.accent,
-  },
-  statsCard: {
-    marginHorizontal: 16,
-    flexDirection: 'row',
-    backgroundColor: 'rgba(245,245,240,0.035)',
+    backgroundColor: colors.surface2,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 14,
-    overflow: 'hidden',
+  },
+  groupsStack: {
+    gap: 20,
+  },
+  statsStrip: {
+    marginHorizontal: 16,
+    marginBottom: 20,
+    flexDirection: 'row',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   statCell: {
     flex: 1,
@@ -286,7 +290,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   statCellDivider: {
-    borderLeftWidth: 1,
+    borderLeftWidth: StyleSheet.hairlineWidth,
     borderLeftColor: colors.border,
   },
   statNumber: {
@@ -296,12 +300,10 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   statLabel: {
-    fontSize: 10,
-    lineHeight: 14,
-    color: 'rgba(245,245,240,0.5)',
-    fontFamily: fonts.bodySemi,
-    textTransform: 'uppercase',
-    letterSpacing: 1.0,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.textMuted,
+    fontFamily: fonts.bodyMedium,
     marginTop: 4,
   },
 });

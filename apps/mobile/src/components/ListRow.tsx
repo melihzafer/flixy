@@ -1,9 +1,11 @@
 import { ChevronRight } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { type ReactNode, createContext, useContext } from 'react';
 import { Pressable, type PressableProps, StyleSheet, View, type ViewStyle } from 'react-native';
 
-import { colors, fonts, radii, spacing } from '../theme/tokens';
+import { colors, fonts, spacing } from '../theme/tokens';
 import { Text } from './Text';
+
+export const ListGroupContext = createContext(false);
 
 export type ListRowTone = 'default' | 'accent' | 'danger';
 
@@ -31,6 +33,8 @@ const toneColor: Record<ListRowTone, string> = {
 /**
  * Shared row primitive for settings/profile/watchlist-style lists.
  * Handles wrapping content, optional leading/trailing slots, and 44px+ targets.
+ * Inside a SettingsGroup it renders flush with a hairline divider; standalone
+ * rows render inside a calm single card surface.
  */
 export function ListRow({
   label,
@@ -48,6 +52,7 @@ export function ListRow({
   style,
   ...rest
 }: ListRowProps) {
+  const isGrouped = useContext(ListGroupContext);
   const isInteractive = !!onPress;
   const resolvedTrailing =
     trailing ?? (isInteractive ? <ChevronRight color={colors.textDim} size={18} /> : null);
@@ -59,39 +64,46 @@ export function ListRow({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        disabled && styles.disabled,
-        pressed && !disabled && isInteractive ? styles.pressed : null,
-        style,
-      ]}
+      style={[styles.touchShell, disabled && styles.disabled, style]}
       {...rest}
     >
-      <View style={styles.innerRow}>
-        {leading ? <View style={styles.leading}>{leading}</View> : null}
+      {({ pressed }) => (
+        <View
+          style={[
+            styles.innerRow,
+            isGrouped ? styles.groupedRow : styles.standaloneRow,
+            pressed && !disabled && isInteractive
+              ? isGrouped
+                ? styles.groupedPressed
+                : styles.standalonePressed
+              : null,
+          ]}
+        >
+          {leading ? <View style={styles.leading}>{leading}</View> : null}
 
-        <View style={styles.content}>
-          <Text
-            numberOfLines={labelNumberOfLines}
-            style={[styles.label, { color: toneColor[tone] }]}
-          >
-            {label}
-          </Text>
-          {subtitle ? (
-            <Text numberOfLines={subtitleNumberOfLines} tone="muted" style={styles.subtitle}>
-              {subtitle}
+          <View style={styles.content}>
+            <Text
+              numberOfLines={labelNumberOfLines}
+              style={[styles.label, { color: toneColor[tone] }]}
+            >
+              {label}
+            </Text>
+            {subtitle ? (
+              <Text numberOfLines={subtitleNumberOfLines} tone="muted" style={styles.subtitle}>
+                {subtitle}
+              </Text>
+            ) : null}
+          </View>
+
+          {value ? (
+            <Text numberOfLines={valueNumberOfLines} tone="muted" style={styles.value}>
+              {value}
             </Text>
           ) : null}
+
+          {resolvedTrailing ? <View style={styles.trailing}>{resolvedTrailing}</View> : null}
         </View>
-
-        {value ? (
-          <Text numberOfLines={valueNumberOfLines} tone="muted" style={styles.value}>
-            {value}
-          </Text>
-        ) : null}
-
-        {resolvedTrailing ? <View style={styles.trailing}>{resolvedTrailing}</View> : null}
-      </View>
+      )}
     </Pressable>
   );
 }
@@ -99,31 +111,43 @@ export function ListRow({
 export const SettingsRow = ListRow;
 
 const styles = StyleSheet.create({
-  row: {
-    minHeight: 64,
-    borderRadius: radii.md,
-    backgroundColor: 'rgba(245,245,240,0.055)',
-    borderWidth: 1,
-    borderColor: 'rgba(245,245,240,0.1)',
-    overflow: 'hidden',
+  touchShell: {
+    minHeight: 56,
   },
   innerRow: {
-    minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[3],
     paddingHorizontal: spacing[4],
     paddingVertical: spacing[3],
   },
-  pressed: {
-    backgroundColor: 'rgba(255,77,28,0.1)',
-    borderColor: colors.accentBorder,
+  groupedRow: {
+    minHeight: 58,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  groupedPressed: {
+    backgroundColor: colors.surface2,
+  },
+  standaloneRow: {
+    minHeight: 60,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  standalonePressed: {
+    backgroundColor: colors.surface2,
+    borderColor: colors.border2,
   },
   disabled: {
     opacity: 0.5,
   },
   leading: {
-    width: 36,
+    width: 34,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -138,8 +162,8 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     marginTop: 2,
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
   },
   value: {
     maxWidth: '38%',
@@ -147,8 +171,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
     textAlign: 'right',
     fontFamily: fonts.bodyMedium,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
   },
   trailing: {
     minWidth: 20,

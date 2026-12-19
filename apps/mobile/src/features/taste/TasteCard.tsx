@@ -1,5 +1,4 @@
 import { Image } from 'expo-image';
-import { Sparkles } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -73,24 +72,21 @@ export function TasteCard({ entries }: { entries: WatchlistEntry[] }) {
       testID="taste-card"
       style={{
         marginHorizontal: 16,
-        marginBottom: 16,
-        padding: 16,
-        gap: 12,
-        borderRadius: 18,
+        marginBottom: 20,
+        padding: 18,
+        gap: 14,
+        borderRadius: 16,
         borderWidth: 1,
-        borderColor: colors.accentBorder,
+        borderColor: colors.border,
         backgroundColor: colors.surface,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Sparkles size={16} color={colors.accent} strokeWidth={2.3} />
-        <Text
-          accessibilityRole="header"
-          style={{ fontFamily: fonts.display, fontSize: 20, color: colors.text }}
-        >
-          {t('taste.card.title', 'Your taste')}
-        </Text>
-      </View>
+      <Text
+        accessibilityRole="header"
+        style={{ fontFamily: fonts.display, fontSize: 20, color: colors.text }}
+      >
+        {t('taste.card.title', 'Your taste')}
+      </Text>
 
       {empty ? (
         <Text style={{ fontSize: 13, lineHeight: 19, color: colors.textMuted }}>

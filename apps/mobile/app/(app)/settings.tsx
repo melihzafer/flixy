@@ -4,6 +4,7 @@ import {
   AudioLines,
   Bell,
   Clapperboard,
+  CreditCard,
   FileText,
   Globe2,
   HelpCircle,
@@ -84,21 +85,23 @@ export default function Settings() {
       subtitle={t('settings.subtitle')}
       bodyInset={false}
     >
-      <View style={styles.setupCard}>
+      <View style={styles.setupSummary}>
         <View style={styles.setupTopRow}>
-          <View>
-            <Text style={styles.setupEyebrow}>{t('settings.setupEyebrow', 'TONIGHT PROFILE')}</Text>
-            <Text style={styles.setupTitle}>{display.profileSummary}</Text>
-          </View>
-          <View
+          <Text style={styles.setupTitle} numberOfLines={1}>
+            {display.profileSummary}
+          </Text>
+          <Text
             accessible
             accessibilityLabel={t('settings.setupBadgeA11y', '{{count}} of 4 preferences set', {
               count: setupCount,
             })}
-            style={styles.setupBadge}
+            style={styles.setupCount}
           >
-            <Text style={styles.setupBadgeText}>{setupCount}/4</Text>
-          </View>
+            {setupCount}/4
+          </Text>
+        </View>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${(setupCount / 4) * 100}%` }]} />
         </View>
         <Text style={styles.setupCopy}>
           {t(
@@ -106,17 +109,6 @@ export default function Settings() {
             'These choices shape Discover, availability, language, and reminders.',
           )}
         </Text>
-        <View style={styles.pillRow}>
-          <StatusPill label={display.regionText} />
-          <StatusPill
-            label={t('settings.servicesCount', '{{count}} services', {
-              count: selectedServiceCount,
-            })}
-          />
-          <StatusPill
-            label={t('settings.genresCount', '{{count}} genres', { count: selectedGenreCount })}
-          />
-        </View>
       </View>
 
       <SettingsGroup title={t('settings.account')}>
@@ -124,6 +116,7 @@ export default function Settings() {
           label={t('settings.flixyPlan', 'Flixy plan')}
           value={PLAN_NAMES[entitlementSnapshot?.plan_id ?? 'free']}
           subtitle={t('settings.flixyPlanSub', 'Discovery access and smarter features')}
+          leading={<SettingsIcon Icon={CreditCard} />}
           onPress={() => open('subscription', '/(app)/paywall')}
         />
         <SettingsRow
@@ -156,6 +149,7 @@ export default function Settings() {
         <SettingsRow
           testID="settings-services-row"
           label={t('settings.services')}
+          labelNumberOfLines={2}
           value={display.servicesSummary}
           subtitle={t('settings.servicesSub', 'Where your picks can play')}
           leading={<SettingsIcon Icon={Tv} />}
@@ -248,111 +242,69 @@ function SettingsIcon({
   const isAccent = tone === 'accent';
   return (
     <View style={[styles.iconShell, isAccent ? styles.iconShellAccent : null]}>
-      <Icon
-        size={18}
-        color={isAccent ? colors.accent : 'rgba(245,245,240,0.74)'}
-        strokeWidth={2.1}
-      />
-    </View>
-  );
-}
-
-function StatusPill({ label }: { label: string }) {
-  return (
-    <View style={styles.statusPill}>
-      <Text numberOfLines={1} style={styles.statusPillText}>
-        {label}
-      </Text>
+      <Icon size={17} color={isAccent ? colors.accent : colors.textMuted} strokeWidth={2} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  setupCard: {
-    overflow: 'hidden',
+  setupSummary: {
     marginHorizontal: spacing[4],
-    borderRadius: radii.xl,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: 'rgba(255,77,28,0.11)',
-    padding: spacing[5],
-    gap: spacing[4],
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    padding: spacing[4],
+    gap: 10,
   },
   setupTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing[4],
-  },
-  setupEyebrow: {
-    color: 'rgba(245,245,240,0.58)',
-    fontFamily: fonts.bodyBold,
-    fontSize: 11,
-    letterSpacing: 1.2,
-    lineHeight: 16,
+    gap: spacing[3],
   },
   setupTitle: {
+    flex: 1,
+    minWidth: 0,
     color: colors.text,
-    fontFamily: fonts.bodyBold,
-    fontSize: 22,
-    letterSpacing: -0.35,
-    lineHeight: 28,
-    marginTop: spacing[1],
+    fontFamily: fonts.bodySemi,
+    fontSize: 17,
+    letterSpacing: -0.2,
+    lineHeight: 22,
   },
-  setupBadge: {
-    minWidth: 46,
-    minHeight: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
+  setupCount: {
+    color: colors.textMuted,
+    fontFamily: fonts.bodySemi,
+    fontSize: 13,
+    lineHeight: 18,
+    fontVariant: ['tabular-nums'],
+  },
+  progressTrack: {
+    height: 4,
+    borderRadius: radii.full,
+    backgroundColor: colors.surface3,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: 4,
     borderRadius: radii.full,
     backgroundColor: colors.accent,
   },
-  setupBadgeText: {
-    color: colors.onAccent,
-    fontFamily: fonts.bodyBold,
-    fontSize: 13,
-    lineHeight: 18,
-  },
   setupCopy: {
-    maxWidth: 320,
-    color: 'rgba(245,245,240,0.68)',
+    color: colors.textMuted,
     fontFamily: fonts.body,
     fontSize: 13,
     lineHeight: 19,
   },
-  pillRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing[2],
-  },
-  statusPill: {
-    minHeight: 32,
-    maxWidth: '100%',
-    justifyContent: 'center',
-    borderRadius: radii.full,
-    borderWidth: 1,
-    borderColor: 'rgba(245,245,240,0.12)',
-    backgroundColor: 'rgba(10,10,11,0.36)',
-    paddingHorizontal: spacing[3],
-  },
-  statusPillText: {
-    color: 'rgba(245,245,240,0.78)',
-    fontFamily: fonts.bodySemi,
-    fontSize: 12,
-    lineHeight: 16,
-  },
   iconShell: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: 'rgba(245,245,240,0.1)',
-    backgroundColor: 'rgba(245,245,240,0.06)',
+    borderRadius: 10,
+    backgroundColor: colors.surface2,
   },
   iconShellAccent: {
-    borderColor: colors.accentBorder,
     backgroundColor: colors.accentDim,
   },
 });
