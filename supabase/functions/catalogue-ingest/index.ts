@@ -188,8 +188,8 @@ Deno.serve(async (req: Request) => {
         ok: true,
         runId,
         mode,
-        dryRun,
         ...result,
+        dryRun,
       });
     }
 
