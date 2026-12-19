@@ -30,7 +30,7 @@ const config: ExpoConfig = {
   name: 'Flixy',
   slug: 'flixy',
   owner: 'zwolfe',
-  version: '0.1.0',
+  version: '0.2.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   scheme: 'flixy',
@@ -54,6 +54,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'app.flixy.mobile',
+    versionCode: 2,
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#0A0A0B',
@@ -104,7 +105,8 @@ const config: ExpoConfig = {
       'expo-notifications',
       {
         icon: './assets/notification-icon.png',
-        color: '#0A0A0B',
+        color: '#FF4D1C',
+        defaultChannel: 'flixy-movie-night',
       },
     ],
   ],

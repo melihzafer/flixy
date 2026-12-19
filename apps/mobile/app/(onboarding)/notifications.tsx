@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Linking, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Button } from '../../src/components/Button';
 import { Screen } from '../../src/components/Screen';
 import { Text } from '../../src/components/Text';
 import { useSession } from '../../src/features/auth/useSession';
@@ -81,7 +82,9 @@ export default function NotificationsStep() {
     try {
       const userId = session?.user?.id;
       if (userId) {
-        const token = await requestPushPermissionAndRegister(userId);
+        const token = await requestPushPermissionAndRegister(userId, {
+          isAnonymous: !!session?.isAnonymous,
+        });
         if (token) finish(true);
         else setDenied(true);
       } else {
@@ -104,6 +107,9 @@ export default function NotificationsStep() {
       <View
         style={{
           flex: 1,
+          width: '100%',
+          maxWidth: 420,
+          alignSelf: 'center',
           alignItems: 'center',
           justifyContent: 'center',
           paddingHorizontal: 20,
@@ -152,17 +158,17 @@ export default function NotificationsStep() {
         </Text>
         <Text
           style={{
-            fontSize: 13,
-            color: 'rgba(245,245,240,0.45)',
+            fontSize: 15,
+            color: colors.textMuted,
             textAlign: 'center',
-            lineHeight: 20,
-            maxWidth: 280,
+            lineHeight: 22,
+            maxWidth: 320,
             fontFamily: fonts.body,
           }}
         >
           {t(
             'onboarding.notificationsHelp',
-            "We'll let you know when titles leave your services, or when something new lands that you'll love.",
+            'Friday movie-night picks and gentle watchlist nudges. Quiet by default, never spam.',
           )}
         </Text>
         {denied ? (
@@ -215,35 +221,19 @@ export default function NotificationsStep() {
 
       <View
         style={{
+          width: '100%',
+          maxWidth: 420,
+          alignSelf: 'center',
           paddingHorizontal: 20,
           paddingBottom: 0,
           gap: 10,
         }}
       >
-        <Pressable
-          accessibilityRole="button"
+        <Button
+          label={t('onboarding.notificationsEnable', 'Enable notifications')}
+          loading={working}
           onPress={onAllow}
-          disabled={working}
-          style={{
-            width: '100%',
-            height: 54,
-            backgroundColor: colors.accent,
-            borderRadius: 14,
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: working ? 0.7 : 1,
-          }}
-        >
-          <Text
-            style={{
-              fontFamily: fonts.bodySemi,
-              fontSize: 16,
-              color: colors.onAccent,
-            }}
-          >
-            {t('onboarding.notificationsEnable', 'Enable notifications')}
-          </Text>
-        </Pressable>
+        />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('onboarding.notificationsSkip', 'Maybe later')}
@@ -256,7 +246,7 @@ export default function NotificationsStep() {
           style={{
             width: '100%',
             minHeight: 44,
-            paddingVertical: 16,
+            paddingVertical: 14,
             marginBottom: insets.bottom + 16,
             alignItems: 'center',
             justifyContent: 'center',
@@ -266,7 +256,7 @@ export default function NotificationsStep() {
             style={{
               fontFamily: fonts.body,
               fontSize: 14,
-              color: 'rgba(245,245,240,0.6)',
+              color: colors.textMuted,
             }}
           >
             {t('onboarding.notificationsSkip', 'Maybe later')}

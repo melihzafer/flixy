@@ -53,6 +53,7 @@ export function useNotificationDeepLinks() {
 type NotificationsModule = typeof import('expo-notifications');
 
 type NotificationResponseLike = {
+  actionIdentifier?: string;
   notification: {
     request: { identifier?: string; content: { data?: { titleId?: unknown; url?: unknown } } };
   };
@@ -70,7 +71,14 @@ export function isSafeNotificationUrl(url: unknown): url is string {
   );
 }
 
+function normalizeNotificationUrl(url: string): string {
+  // Legacy scheduled notifications pointed to /(app)/watchlist instead of the tab route.
+  if (url === '/(app)/watchlist') return '/(app)/(tabs)/watchlist';
+  return url;
+}
+
 function handle(resp: NotificationResponseLike) {
+  if (resp.actionIdentifier === 'dismiss') return;
   const identifier = resp.notification.request.identifier;
   if (identifier) {
     if (handledIds.has(identifier)) return;
@@ -86,7 +94,7 @@ function handle(resp: NotificationResponseLike) {
     if (typeof data.titleId === 'string' && UUID_RE.test(data.titleId)) {
       router.push({ pathname: '/(app)/title/[id]', params: { id: data.titleId } });
     } else if (isSafeNotificationUrl(data.url)) {
-      router.push(data.url as Href);
+      router.push(normalizeNotificationUrl(data.url) as Href);
     } else if (data.titleId || data.url) {
       logger.warn('notif.deep_link_rejected');
     }

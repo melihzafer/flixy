@@ -2,6 +2,7 @@ import { Tabs } from 'expo-router';
 
 import { CustomTabBar } from '../../../src/components/CustomTabBar';
 import { useNotificationDeepLinks } from '../../../src/features/notifications/useNotificationDeepLinks';
+import { useSyncNotificationSchedule } from '../../../src/features/notifications/useSyncNotificationSchedule';
 
 /**
  * (app)/(tabs) — the four visible main tabs (Discover, Watchlist, Search, Profile).
@@ -13,6 +14,7 @@ import { useNotificationDeepLinks } from '../../../src/features/notifications/us
  */
 export default function TabsLayout() {
   useNotificationDeepLinks();
+  useSyncNotificationSchedule();
   return (
     <Tabs
       tabBar={(props) => <CustomTabBar {...props} />}
