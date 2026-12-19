@@ -107,6 +107,23 @@ describe('useNotificationDeepLinks', () => {
     expect(push).toHaveBeenCalledWith('/(app)/(tabs)/watchlist');
   });
 
+  it('normalizes legacy /(app)/watchlist deep links to the watchlist tab', async () => {
+    useNotificationDeepLinks();
+    await flush();
+    listener?.(resp({ url: '/(app)/watchlist' }, uid()));
+    expect(push).toHaveBeenCalledWith('/(app)/(tabs)/watchlist');
+  });
+
+  it('ignores dismiss action button taps', async () => {
+    useNotificationDeepLinks();
+    await flush();
+    listener?.({
+      actionIdentifier: 'dismiss',
+      ...resp({ url: '/(app)/(tabs)/watchlist' }, uid()),
+    });
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-uuid titleId and unsafe urls', async () => {
     useNotificationDeepLinks();
     await flush();
