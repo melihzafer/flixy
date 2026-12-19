@@ -157,6 +157,11 @@ jobs:
 
       - name: E2E
         run: pnpm test:e2e
+        env:
+          # Placeholder values only — Playwright mocks every network request.
+          EXPO_PUBLIC_SUPABASE_URL: https://mock.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: mock-anon-key
+          TMDB_API_KEY: mock-tmdb-key
 
       - name: Upload e2e results
         if: failure()

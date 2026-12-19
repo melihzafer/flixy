@@ -113,6 +113,13 @@ test.describe('Flixy visual and UX audit', () => {
           body: JSON.stringify({ results: [] }),
         }),
       );
+      await context.route('**/*.supabase.co/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: route.request().method() === 'GET' ? '[]' : '{}',
+        }),
+      );
       const page = await context.newPage();
       const unexpectedPageErrors: string[] = [];
       const consoleErrors: string[] = [];
@@ -160,6 +167,13 @@ test.describe('Flixy visual and UX audit', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ results: [] }),
+      }),
+    );
+    await page.route('**/*.supabase.co/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: route.request().method() === 'GET' ? '[]' : '{}',
       }),
     );
     await page.goto('/welcome');
