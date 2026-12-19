@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { confirmAction } from '../lib/confirmAction';
 import { colors, fonts, radii, spacing } from '../theme/tokens';
+import { ListGroupContext } from './ListRow';
 import { Screen } from './Screen';
 import { SectionLabel } from './SectionLabel';
 import { Text } from './Text';
@@ -64,12 +65,14 @@ export function SettingsPage({
             hitSlop={12}
             onPress={goBack}
             testID="settings-back-button"
-            style={({ pressed }) => [styles.backButton, pressed ? styles.backButtonPressed : null]}
+            style={styles.backButton}
           >
-            <View style={styles.backInner}>
-              <ChevronLeft size={20} color={colors.text} strokeWidth={2.2} />
-              <Text style={styles.backLabel}>{t('common.back', 'Back')}</Text>
-            </View>
+            {({ pressed }) => (
+              <View style={[styles.backInner, pressed ? styles.backButtonPressed : null]}>
+                <ChevronLeft size={20} color={colors.text} strokeWidth={2.2} />
+                <Text style={styles.backLabel}>{t('common.back', 'Back')}</Text>
+              </View>
+            )}
           </Pressable>
         ) : null}
         <Text accessibilityRole="header" style={styles.title}>
@@ -101,29 +104,35 @@ export function SelectOption({
       accessibilityState={{ selected: !!selected, disabled: !!disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.option,
-        selected && styles.optionSelected,
-        pressed && !disabled ? styles.optionPressed : null,
-        disabled ? styles.optionDisabled : null,
-      ]}
+      style={[styles.optionShell, disabled ? styles.optionDisabled : null]}
     >
-      <View style={styles.optionText}>
-        <Text style={styles.optionLabel}>{label}</Text>
-        {description ? <Text style={styles.optionDescription}>{description}</Text> : null}
-      </View>
-      {selected ? (
-        <View style={styles.checkShell}>
-          <Check size={18} color={colors.accent} strokeWidth={2.6} />
+      {({ pressed }) => (
+        <View
+          style={[
+            styles.option,
+            selected && styles.optionSelected,
+            pressed && !disabled ? styles.optionPressed : null,
+          ]}
+        >
+          <View style={styles.optionText}>
+            <Text style={styles.optionLabel}>{label}</Text>
+            {description ? <Text style={styles.optionDescription}>{description}</Text> : null}
+          </View>
+          {selected ? (
+            <View style={styles.checkShell}>
+              <Check size={18} color={colors.accent} strokeWidth={2.6} />
+            </View>
+          ) : null}
         </View>
-      ) : null}
+      )}
     </Pressable>
   );
 }
 
 /**
- * Grouped settings card with an optional overline title. Shared by the Profile
- * tab and the Settings hub so every list surface uses one rhythm + spacing.
+ * Grouped settings surface with an optional sentence-case label. Shared by the
+ * Profile tab and the Settings hub so rows sit inside one clean container with
+ * subtle hairline dividers instead of separate floating boxes.
  */
 export function SettingsGroup({
   title,
@@ -141,7 +150,11 @@ export function SettingsGroup({
           <SectionLabel>{title}</SectionLabel>
         </View>
       ) : null}
-      <View style={styles.groupCard}>{children}</View>
+      <View style={styles.groupCard}>
+        <View style={styles.groupClip}>
+          <ListGroupContext.Provider value={true}>{children}</ListGroupContext.Provider>
+        </View>
+      </View>
     </View>
   );
 }
@@ -156,12 +169,6 @@ const styles = StyleSheet.create({
   backButton: {
     alignSelf: 'flex-start',
     minHeight: 44,
-    borderRadius: radii.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: 'rgba(245,245,240,0.045)',
-    paddingLeft: spacing[3],
-    paddingRight: spacing[4],
     marginBottom: spacing[2],
   },
   backInner: {
@@ -169,10 +176,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing[1],
+    borderRadius: radii.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingLeft: spacing[3],
+    paddingRight: spacing[4],
   },
   backButtonPressed: {
-    backgroundColor: 'rgba(255,77,28,0.1)',
-    borderColor: colors.accentBorder,
+    backgroundColor: colors.surface2,
+    borderColor: colors.border2,
   },
   backLabel: {
     color: colors.text,
@@ -182,9 +195,9 @@ const styles = StyleSheet.create({
   title: {
     color: colors.text,
     fontFamily: fonts.bodyBold,
-    fontSize: 34,
-    letterSpacing: -0.7,
-    lineHeight: 38,
+    fontSize: 30,
+    letterSpacing: -0.6,
+    lineHeight: 36,
   },
   subtitle: {
     color: colors.textMuted,
@@ -199,12 +212,15 @@ const styles = StyleSheet.create({
   bodyInset: {
     paddingHorizontal: spacing[4],
   },
+  optionShell: {
+    minHeight: 56,
+  },
   option: {
     minHeight: 56,
     alignItems: 'center',
-    backgroundColor: 'rgba(245,245,240,0.035)',
+    backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderRadius: radii.md,
+    borderRadius: 14,
     borderWidth: 1,
     flexDirection: 'row',
     gap: spacing[3],
@@ -216,7 +232,7 @@ const styles = StyleSheet.create({
     borderColor: colors.accentBorder,
   },
   optionPressed: {
-    backgroundColor: 'rgba(255,77,28,0.08)',
+    backgroundColor: colors.surface2,
   },
   optionDisabled: {
     opacity: 0.5,
@@ -234,8 +250,8 @@ const styles = StyleSheet.create({
   optionDescription: {
     color: colors.textMuted,
     fontFamily: fonts.body,
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
     marginTop: 2,
   },
   checkShell: {
@@ -254,6 +270,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing[1],
   },
   groupCard: {
-    gap: spacing[2],
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  groupClip: {
+    marginBottom: -StyleSheet.hairlineWidth,
   },
 });

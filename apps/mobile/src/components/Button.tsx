@@ -15,9 +15,9 @@ type Props = Omit<PressableProps, 'children'> & {
 
 const palette: Record<Variant, { bg: string; fg: string; border?: string }> = {
   primary: { bg: colors.accent, fg: colors.onAccent },
-  secondary: { bg: 'transparent', fg: colors.text, border: colors.border2 },
+  secondary: { bg: colors.surface2, fg: colors.text, border: colors.border2 },
   ghost: { bg: 'transparent', fg: colors.text },
-  destructive: { bg: colors.leftBg, fg: colors.left, border: colors.left },
+  destructive: { bg: colors.leftBg, fg: colors.left, border: 'rgba(224,92,75,0.38)' },
 };
 
 // On Android, Pressable with accessibilityRole="button" maps to a native
@@ -51,7 +51,7 @@ export const Button = forwardRef<View, Props>(function Button(
           styles.base,
           {
             backgroundColor: c.bg,
-            borderWidth: c.border ? 1.5 : 0,
+            borderWidth: c.border ? 1 : 0,
             borderColor: c.border ?? 'transparent',
           },
         ]}
@@ -70,10 +70,10 @@ export const Button = forwardRef<View, Props>(function Button(
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 58,
-    borderRadius: 15,
+    minHeight: 52,
+    borderRadius: 14,
     paddingHorizontal: 20,
-    paddingVertical: 15,
+    paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },

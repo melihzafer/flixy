@@ -121,27 +121,40 @@ function renderHtml(data) {
 <script type="application/ld+json">${jsonLd(data)}</script>
 <link rel="alternate" type="text/markdown" href="/u/${handle}.md">
 <style>
-body{margin:0;background:#0a0a0b;color:#f5f5f0;font:15px/1.5 system-ui,sans-serif}
-main{max-width:640px;margin:0 auto;padding:24px 16px 48px}
-h1{font:italic 700 30px/1.2 Georgia,serif;margin:0 0 4px}
-h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#a8a8a4;margin:28px 0 8px}
-p{color:#a8a8a4;margin:0}
-ul{list-style:none;margin:0;padding:0}
-li{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid #242428}
+/* Hallmark · redesign: polish · posture: restrained · shape: public taste page */
+:root{--bg:#0A0A0B;--surface:#111113;--surface-2:#1A1A1D;--border:rgba(255,255,255,0.08);--border-strong:rgba(255,255,255,0.14);--text:#F5F5F0;--muted:rgba(245,245,240,0.68);--accent:#FF4D1C;--accent-hover:#E84618;--on-accent:#170806;color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);overflow-x:clip;font:15px/1.55 system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms !important;transition-duration:0.01ms !important}}
+main{max-width:760px;margin:0 auto;padding:28px 20px 56px}
+a.brand{color:var(--accent);font:italic 700 20px/1.2 Georgia,serif;text-decoration:none;display:inline-block;margin-bottom:20px;padding:4px 0}
+h1{font:italic 700 clamp(28px,4.5vw,38px)/1.18 Georgia,serif;margin:0 0 8px;letter-spacing:-0.02em;text-wrap:balance}
+h2{font-size:15px;font-weight:600;color:var(--muted);margin:32px 0 12px;letter-spacing:-0.01em;text-wrap:balance}
+p.lead{color:var(--muted);margin:0}
+ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+@media(min-width:640px){ul{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
+li{display:flex;gap:12px;align-items:center;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:12px;min-width:0}
 li div{flex:1;min-width:0}
-li small{display:block;color:#a8a8a4}
-img,.ph{width:46px;height:69px;border-radius:6px;background:#242428;object-fit:cover;flex:none}
-a.cta{display:block;margin-top:32px;padding:14px;border-radius:14px;background:#ff4d1c;color:#170806;text-align:center;font-weight:700;text-decoration:none}
-footer{margin-top:16px;font-size:13px;color:#a8a8a4;text-align:center}
-footer a{color:#ff4d1c}
+li strong{display:block;font-size:14px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+li b{font-variant-numeric:tabular-nums;font-size:13px;font-weight:600;color:var(--text);background:var(--surface-2);padding:4px 8px;border-radius:8px;flex:none}
+img,.ph{width:46px;height:69px;border-radius:6px;background:var(--surface-2);object-fit:cover;flex:none}
+.cta-wrap{margin-top:36px;display:flex;justify-content:center}
+a.cta{display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:360px;min-height:48px;padding:12px 20px;border-radius:14px;background:var(--accent);color:var(--on-accent);text-align:center;font-weight:700;text-decoration:none;white-space:nowrap;transition:background 160ms ease}
+a.cta:hover{background:var(--accent-hover)}
+a.cta:active{transform:translateY(1px)}
+footer{margin-top:20px;font-size:13px;line-height:1.6;color:var(--muted);text-align:center}
+footer a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;padding:4px 2px;display:inline-block}
 </style>
 </head>
 <body>
 <main>
+<a class="brand" href="/">Flixy</a>
 <h1>${name}</h1>
-<p>${genres(data).length ? `Favourite genres: ${escapeHtml(genres(data).join(', '))}` : 'Movie and series taste'}</p>
+<p class="lead">${genres(data).length ? `Favourite genres: ${escapeHtml(genres(data).join(', '))}` : 'Movie and series taste'}</p>
 ${sections}
-<a class="cta" href="/">Build your own taste on Flixy</a>
+<div class="cta-wrap"><a class="cta" href="/">Build your own taste on Flixy</a></div>
 <footer>Asking an AI? Give it <a href="/u/${handle}.md">the text version</a> and say: “${ASK}”</footer>
 </main>
 </body>

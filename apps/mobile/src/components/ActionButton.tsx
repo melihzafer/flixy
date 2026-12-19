@@ -77,44 +77,58 @@ export function ActionButton({
         accessibilityState={{ disabled: isDisabled, busy: loading, selected }}
         hitSlop={4}
         style={({ pressed }) => [
-          styles.base,
+          styles.touchShell,
           {
             width: dim,
             height: dim,
             minWidth: 44,
             minHeight: 44,
-            borderRadius: dim / 2,
-            borderWidth: 1.5,
-            borderColor: resolveBorderColor({
-              isPrimary,
-              isDisabled,
-              pressed,
-              selected,
-              toneBorder: borderColor ?? toneStyle.border,
-            }),
-            backgroundColor: resolveBackgroundColor({
-              isPrimary,
-              isDisabled,
-              pressed,
-              selected,
-              toneBg: toneStyle.bg,
-              tonePressedBg: toneStyle.pressedBg,
-            }),
             transform: [{ scale: pressed && !isDisabled ? 0.97 : 1 }],
             opacity: isDisabled ? 0.58 : 1,
           },
         ]}
       >
-        {loading ? (
-          <ActivityIndicator color={isPrimary ? colors.bg : toneStyle.icon} />
-        ) : Icon ? (
-          <Icon
-            size={resolvedIconSize}
-            color={isDisabled ? colors.textDim : isPrimary ? colors.bg : toneStyle.icon}
-            strokeWidth={isPrimary ? 2.45 : 2.2}
-          />
-        ) : (
-          children
+        {({ pressed }) => (
+          <View
+            style={[
+              styles.base,
+              {
+                width: dim,
+                height: dim,
+                minWidth: 44,
+                minHeight: 44,
+                borderRadius: dim / 2,
+                borderWidth: 1.5,
+                borderColor: resolveBorderColor({
+                  isPrimary,
+                  isDisabled,
+                  pressed,
+                  selected,
+                  toneBorder: borderColor ?? toneStyle.border,
+                }),
+                backgroundColor: resolveBackgroundColor({
+                  isPrimary,
+                  isDisabled,
+                  pressed,
+                  selected,
+                  toneBg: toneStyle.bg,
+                  tonePressedBg: toneStyle.pressedBg,
+                }),
+              },
+            ]}
+          >
+            {loading ? (
+              <ActivityIndicator color={isPrimary ? colors.bg : toneStyle.icon} />
+            ) : Icon ? (
+              <Icon
+                size={resolvedIconSize}
+                color={isDisabled ? colors.textDim : isPrimary ? colors.bg : toneStyle.icon}
+                strokeWidth={isPrimary ? 2.45 : 2.2}
+              />
+            ) : (
+              children
+            )}
+          </View>
         )}
       </Pressable>
       {showLabel ? (
@@ -179,16 +193,16 @@ function getToneStyle(tone: ActionTone) {
       };
     case 'info':
       return {
-        icon: 'rgba(245,245,240,0.58)',
-        label: 'rgba(245,245,240,0.42)',
+        icon: 'rgba(245,245,240,0.68)',
+        label: colors.textMuted,
         bg: 'rgba(245,245,240,0.045)',
         pressedBg: 'rgba(255,77,28,0.08)',
         border: colors.accentBorder,
       };
     default:
       return {
-        icon: 'rgba(245,245,240,0.68)',
-        label: 'rgba(245,245,240,0.46)',
+        icon: 'rgba(245,245,240,0.72)',
+        label: colors.textMuted,
         bg: 'rgba(245,245,240,0.045)',
         pressedBg: 'rgba(245,245,240,0.09)',
         border: colors.border2,
@@ -238,14 +252,13 @@ function resolveBackgroundColor({
 
 const styles = StyleSheet.create({
   wrapper: { alignItems: 'center', gap: 5 },
+  touchShell: { alignItems: 'center', justifyContent: 'center' },
   base: { alignItems: 'center', justifyContent: 'center' },
   label: {
-    fontFamily: fonts.bodySemi,
+    fontFamily: fonts.bodyMedium,
     fontSize: 11,
     lineHeight: 14,
-    letterSpacing: 0.4,
     textAlign: 'center',
-    textTransform: 'uppercase',
   },
   disabledLabel: { color: colors.textDim },
 });
